@@ -339,7 +339,7 @@
               <MiscControls></MiscControls>
               <Define>USE_HAL_DRIVER,STM32F407xx,LV_CONF_INCLUDE_SIMPLE,LV_LVGL_H_INCLUDE_SIMPLE</Define>
               <Undefine></Undefine>
-              <IncludePath>../core/Inc;../drivers/STM32F4xx_HAL_Driver/Inc;../drivers/STM32F4xx_HAL_Driver/Inc/Legacy;../Middlewares/Third_Party/FreeRTOS/Source/include;../Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2;../Middlewares/Third_Party/FreeRTOS/Source/portable/RVDS/ARM_CM4F;../Middlewares/ST/STM32_USB_Host_Library/Class/HID/Inc;../Middlewares/ST/STM32_USB_Host_Library/core/Inc;../drivers/CMSIS/Device/ST/STM32F4xx/Include;../drivers/CMSIS/Include;../USB_HOST/Target;../USB_HOST/App;../Third_Party/Fusion/Fusion;../Third_Party/LVGL/porting;../Third_Party/LVGL/src;../Third_Party/LVGL;../Third_Party/U8g2;../Third_Party/RTT;../Third_Party/Lw;../Third_Party;../Hiwonder/LVGL_UI/guider_customer_fonts;../Hiwonder/LVGL_UI/guider_fonts;../Hiwonder/LVGL_UI/images;../Hiwonder/LVGL_UI;../Hiwonder/USB_HOST;../Hiwonder/Peripherals;../Hiwonder/Portings;../Hiwonder/Chassis;../Hiwonder/System;../Hiwonder/Misc</IncludePath>
+              <IncludePath>../core/Inc;../drivers/STM32F4xx_HAL_Driver/Inc;../drivers/STM32F4xx_HAL_Driver/Inc/Legacy;../middlewares/Third_Party/FreeRTOS/Source/include;../middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2;../middlewares/Third_Party/FreeRTOS/Source/portable/RVDS/ARM_CM4F;../middlewares/ST/STM32_USB_Host_Library/Class/HID/Inc;../middlewares/ST/STM32_USB_Host_Library/core/Inc;../drivers/CMSIS/Device/ST/STM32F4xx/Include;../drivers/CMSIS/Include;../USB_HOST/Target;../USB_HOST/App;../Third_Party/Fusion/Fusion;../Third_Party/LVGL/porting;../Third_Party/LVGL/src;../Third_Party/LVGL;../Third_Party/U8g2;../Third_Party/RTT;../Third_Party/Lw;../Third_Party;../Hiwonder/LVGL_UI/guider_customer_fonts;../Hiwonder/LVGL_UI/guider_fonts;../Hiwonder/LVGL_UI/images;../Hiwonder/LVGL_UI;../Hiwonder/USB_HOST;../Hiwonder/Peripherals;../Hiwonder/Portings;../Hiwonder/Chassis;../Hiwonder/System;../Hiwonder/Misc</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -703,62 +703,62 @@
           </Files>
         </Group>
         <Group>
-          <GroupName>Middlewares/FreeRTOS</GroupName>
+          <GroupName>middlewares/FreeRTOS</GroupName>
           <Files>
             <File>
               <FileName>croutine.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Middlewares/Third_Party/FreeRTOS/Source/croutine.c</FilePath>
+              <FilePath>../middlewares/Third_Party/FreeRTOS/Source/croutine.c</FilePath>
             </File>
             <File>
               <FileName>event_groups.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Middlewares/Third_Party/FreeRTOS/Source/event_groups.c</FilePath>
+              <FilePath>../middlewares/Third_Party/FreeRTOS/Source/event_groups.c</FilePath>
             </File>
             <File>
               <FileName>list.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Middlewares/Third_Party/FreeRTOS/Source/list.c</FilePath>
+              <FilePath>../middlewares/Third_Party/FreeRTOS/Source/list.c</FilePath>
             </File>
             <File>
               <FileName>queue.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Middlewares/Third_Party/FreeRTOS/Source/queue.c</FilePath>
+              <FilePath>../middlewares/Third_Party/FreeRTOS/Source/queue.c</FilePath>
             </File>
             <File>
               <FileName>stream_buffer.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Middlewares/Third_Party/FreeRTOS/Source/stream_buffer.c</FilePath>
+              <FilePath>../middlewares/Third_Party/FreeRTOS/Source/stream_buffer.c</FilePath>
             </File>
             <File>
               <FileName>tasks.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Middlewares/Third_Party/FreeRTOS/Source/tasks.c</FilePath>
+              <FilePath>../middlewares/Third_Party/FreeRTOS/Source/tasks.c</FilePath>
             </File>
             <File>
               <FileName>timers.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Middlewares/Third_Party/FreeRTOS/Source/timers.c</FilePath>
+              <FilePath>../middlewares/Third_Party/FreeRTOS/Source/timers.c</FilePath>
             </File>
             <File>
               <FileName>cmsis_os2.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2/cmsis_os2.c</FilePath>
+              <FilePath>../middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2/cmsis_os2.c</FilePath>
             </File>
             <File>
               <FileName>heap_4.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.c</FilePath>
+              <FilePath>../middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.c</FilePath>
             </File>
             <File>
               <FileName>port.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Middlewares/Third_Party/FreeRTOS/Source/portable/RVDS/ARM_CM4F/port.c</FilePath>
+              <FilePath>../middlewares/Third_Party/FreeRTOS/Source/portable/RVDS/ARM_CM4F/port.c</FilePath>
             </File>
           </Files>
         </Group>
         <Group>
-          <GroupName>Middlewares/USB_Host_Library</GroupName>
+          <GroupName>middlewares/USB_Host_Library</GroupName>
           <GroupOption>
             <CommonProperty>
               <UseCPPCompiler>0</UseCPPCompiler>
@@ -832,7 +832,7 @@
             <File>
               <FileName>usbh_core.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Middlewares/ST/STM32_USB_Host_Library/core/src/usbh_core.c</FilePath>
+              <FilePath>../middlewares/ST/STM32_USB_Host_Library/core/src/usbh_core.c</FilePath>
               <FileOption>
                 <CommonProperty>
                   <UseCPPCompiler>2</UseCPPCompiler>
@@ -888,7 +888,7 @@
             <File>
               <FileName>usbh_ctlreq.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Middlewares/ST/STM32_USB_Host_Library/core/src/usbh_ctlreq.c</FilePath>
+              <FilePath>../middlewares/ST/STM32_USB_Host_Library/core/src/usbh_ctlreq.c</FilePath>
               <FileOption>
                 <CommonProperty>
                   <UseCPPCompiler>2</UseCPPCompiler>
@@ -944,7 +944,7 @@
             <File>
               <FileName>usbh_ioreq.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Middlewares/ST/STM32_USB_Host_Library/core/src/usbh_ioreq.c</FilePath>
+              <FilePath>../middlewares/ST/STM32_USB_Host_Library/core/src/usbh_ioreq.c</FilePath>
               <FileOption>
                 <CommonProperty>
                   <UseCPPCompiler>2</UseCPPCompiler>
@@ -1000,7 +1000,7 @@
             <File>
               <FileName>usbh_pipes.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Middlewares/ST/STM32_USB_Host_Library/core/src/usbh_pipes.c</FilePath>
+              <FilePath>../middlewares/ST/STM32_USB_Host_Library/core/src/usbh_pipes.c</FilePath>
               <FileOption>
                 <CommonProperty>
                   <UseCPPCompiler>2</UseCPPCompiler>
@@ -1056,12 +1056,12 @@
             <File>
               <FileName>usbh_hid.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\Middlewares\ST\STM32_USB_Host_Library\Class\HID\Src\usbh_hid.c</FilePath>
+              <FilePath>..\middlewares\ST\STM32_USB_Host_Library\Class\HID\Src\usbh_hid.c</FilePath>
             </File>
             <File>
               <FileName>usbh_hid_keybd.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Middlewares/ST/STM32_USB_Host_Library/Class/HID/src/usbh_hid_keybd.c</FilePath>
+              <FilePath>../middlewares/ST/STM32_USB_Host_Library/Class/HID/src/usbh_hid_keybd.c</FilePath>
               <FileOption>
                 <CommonProperty>
                   <UseCPPCompiler>2</UseCPPCompiler>
@@ -1117,7 +1117,7 @@
             <File>
               <FileName>usbh_hid_mouse.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Middlewares/ST/STM32_USB_Host_Library/Class/HID/src/usbh_hid_mouse.c</FilePath>
+              <FilePath>../middlewares/ST/STM32_USB_Host_Library/Class/HID/src/usbh_hid_mouse.c</FilePath>
               <FileOption>
                 <CommonProperty>
                   <UseCPPCompiler>2</UseCPPCompiler>
@@ -1173,7 +1173,7 @@
             <File>
               <FileName>usbh_hid_parser.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Middlewares/ST/STM32_USB_Host_Library/Class/HID/src/usbh_hid_parser.c</FilePath>
+              <FilePath>../middlewares/ST/STM32_USB_Host_Library/Class/HID/src/usbh_hid_parser.c</FilePath>
               <FileOption>
                 <CommonProperty>
                   <UseCPPCompiler>2</UseCPPCompiler>

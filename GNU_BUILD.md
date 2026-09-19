@@ -23,7 +23,7 @@ Expected outputs:
 The Keil project uses the RVDS FreeRTOS Cortex-M4F port. The GCC build uses the
 corresponding source already present in the tree:
 
-`Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F/port.c`
+`middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F/port.c`
 
 The Keil-specific `Hiwonder/Misc/syscall.c` is excluded and replaced by
 `gcc/gcc_syscalls.c`, which routes newlib stdout/stderr through SEGGER RTT.

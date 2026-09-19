@@ -38,24 +38,24 @@ C_SOURCES := \
   drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_tim.c \
   drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_tim_ex.c \
   drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_uart.c \
-  Middlewares/Third_Party/FreeRTOS/Source/croutine.c \
-  Middlewares/Third_Party/FreeRTOS/Source/event_groups.c \
-  Middlewares/Third_Party/FreeRTOS/Source/list.c \
-  Middlewares/Third_Party/FreeRTOS/Source/queue.c \
-  Middlewares/Third_Party/FreeRTOS/Source/stream_buffer.c \
-  Middlewares/Third_Party/FreeRTOS/Source/tasks.c \
-  Middlewares/Third_Party/FreeRTOS/Source/timers.c \
-  Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2/cmsis_os2.c \
-  Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.c \
-  Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F/port.c \
-  Middlewares/ST/STM32_USB_Host_Library/core/src/usbh_core.c \
-  Middlewares/ST/STM32_USB_Host_Library/core/src/usbh_ctlreq.c \
-  Middlewares/ST/STM32_USB_Host_Library/core/src/usbh_ioreq.c \
-  Middlewares/ST/STM32_USB_Host_Library/core/src/usbh_pipes.c \
-  Middlewares/ST/STM32_USB_Host_Library/Class/HID/src/usbh_hid.c \
-  Middlewares/ST/STM32_USB_Host_Library/Class/HID/src/usbh_hid_keybd.c \
-  Middlewares/ST/STM32_USB_Host_Library/Class/HID/src/usbh_hid_mouse.c \
-  Middlewares/ST/STM32_USB_Host_Library/Class/HID/src/usbh_hid_parser.c \
+  middlewares/Third_Party/FreeRTOS/Source/croutine.c \
+  middlewares/Third_Party/FreeRTOS/Source/event_groups.c \
+  middlewares/Third_Party/FreeRTOS/Source/list.c \
+  middlewares/Third_Party/FreeRTOS/Source/queue.c \
+  middlewares/Third_Party/FreeRTOS/Source/stream_buffer.c \
+  middlewares/Third_Party/FreeRTOS/Source/tasks.c \
+  middlewares/Third_Party/FreeRTOS/Source/timers.c \
+  middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2/cmsis_os2.c \
+  middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.c \
+  middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F/port.c \
+  middlewares/ST/STM32_USB_Host_Library/core/src/usbh_core.c \
+  middlewares/ST/STM32_USB_Host_Library/core/src/usbh_ctlreq.c \
+  middlewares/ST/STM32_USB_Host_Library/core/src/usbh_ioreq.c \
+  middlewares/ST/STM32_USB_Host_Library/core/src/usbh_pipes.c \
+  middlewares/ST/STM32_USB_Host_Library/Class/HID/src/usbh_hid.c \
+  middlewares/ST/STM32_USB_Host_Library/Class/HID/src/usbh_hid_keybd.c \
+  middlewares/ST/STM32_USB_Host_Library/Class/HID/src/usbh_hid_mouse.c \
+  middlewares/ST/STM32_USB_Host_Library/Class/HID/src/usbh_hid_parser.c \
   USB_HOST/Target/usbh_conf.c \
   USB_HOST/App/usb_host.c \
   Third_Party/RTT/SEGGER_RTT.c \
