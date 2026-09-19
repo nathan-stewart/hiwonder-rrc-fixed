@@ -274,4 +274,4 @@ C_SOURCES := \
   Hiwonder/System/packet_handle.c \
   Hiwonder/System/oled_handle.c
 
-ASM_SOURCES := core/Startup/startup_stm32f407vetx.s
+ASM_SOURCES := core/startup/startup_stm32f407vetx.s
