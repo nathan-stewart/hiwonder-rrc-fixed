@@ -1,43 +1,43 @@
 C_SOURCES := \
-  Core/Src/main.c \
-  Core/Src/gpio.c \
-  Core/Src/freertos.c \
-  Core/Src/adc.c \
-  Core/Src/crc.c \
-  Core/Src/dma.c \
-  Core/Src/i2c.c \
-  Core/Src/spi.c \
-  Core/Src/tim.c \
-  Core/Src/usart.c \
-  Core/Src/stm32f4xx_it.c \
-  Core/Src/stm32f4xx_hal_msp.c \
-  Core/Src/stm32f4xx_hal_timebase_tim.c \
-  Core/Src/system_stm32f4xx.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_hcd.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_ll_usb.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_rcc.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_rcc_ex.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_flash.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_flash_ex.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_flash_ramfunc.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_gpio.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_dma_ex.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_dma.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_pwr.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_pwr_ex.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_cortex.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_exti.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_adc.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_adc_ex.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_ll_adc.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_crc.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_i2c.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_i2c_ex.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_spi.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_tim.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_tim_ex.c \
-  Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_uart.c \
+  core/src/main.c \
+  core/src/gpio.c \
+  core/src/freertos.c \
+  core/src/adc.c \
+  core/src/crc.c \
+  core/src/dma.c \
+  core/src/i2c.c \
+  core/src/spi.c \
+  core/src/tim.c \
+  core/src/usart.c \
+  core/src/stm32f4xx_it.c \
+  core/src/stm32f4xx_hal_msp.c \
+  core/src/stm32f4xx_hal_timebase_tim.c \
+  core/src/system_stm32f4xx.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_hcd.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_ll_usb.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_rcc.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_rcc_ex.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_flash.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_flash_ex.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_flash_ramfunc.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_gpio.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_dma_ex.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_dma.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_pwr.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_pwr_ex.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_cortex.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_exti.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_adc.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_adc_ex.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_ll_adc.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_crc.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_i2c.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_i2c_ex.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_spi.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_tim.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_tim_ex.c \
+  drivers/STM32F4xx_HAL_Driver/src/stm32f4xx_hal_uart.c \
   Middlewares/Third_Party/FreeRTOS/Source/croutine.c \
   Middlewares/Third_Party/FreeRTOS/Source/event_groups.c \
   Middlewares/Third_Party/FreeRTOS/Source/list.c \
@@ -48,14 +48,14 @@ C_SOURCES := \
   Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2/cmsis_os2.c \
   Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.c \
   Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F/port.c \
-  Middlewares/ST/STM32_USB_Host_Library/Core/Src/usbh_core.c \
-  Middlewares/ST/STM32_USB_Host_Library/Core/Src/usbh_ctlreq.c \
-  Middlewares/ST/STM32_USB_Host_Library/Core/Src/usbh_ioreq.c \
-  Middlewares/ST/STM32_USB_Host_Library/Core/Src/usbh_pipes.c \
-  Middlewares/ST/STM32_USB_Host_Library/Class/HID/Src/usbh_hid.c \
-  Middlewares/ST/STM32_USB_Host_Library/Class/HID/Src/usbh_hid_keybd.c \
-  Middlewares/ST/STM32_USB_Host_Library/Class/HID/Src/usbh_hid_mouse.c \
-  Middlewares/ST/STM32_USB_Host_Library/Class/HID/Src/usbh_hid_parser.c \
+  Middlewares/ST/STM32_USB_Host_Library/core/src/usbh_core.c \
+  Middlewares/ST/STM32_USB_Host_Library/core/src/usbh_ctlreq.c \
+  Middlewares/ST/STM32_USB_Host_Library/core/src/usbh_ioreq.c \
+  Middlewares/ST/STM32_USB_Host_Library/core/src/usbh_pipes.c \
+  Middlewares/ST/STM32_USB_Host_Library/Class/HID/src/usbh_hid.c \
+  Middlewares/ST/STM32_USB_Host_Library/Class/HID/src/usbh_hid_keybd.c \
+  Middlewares/ST/STM32_USB_Host_Library/Class/HID/src/usbh_hid_mouse.c \
+  Middlewares/ST/STM32_USB_Host_Library/Class/HID/src/usbh_hid_parser.c \
   USB_HOST/Target/usbh_conf.c \
   USB_HOST/App/usb_host.c \
   Third_Party/RTT/SEGGER_RTT.c \
@@ -274,4 +274,4 @@ C_SOURCES := \
   Hiwonder/System/packet_handle.c \
   Hiwonder/System/oled_handle.c
 
-ASM_SOURCES := Core/Startup/startup_stm32f407vetx.s
+ASM_SOURCES := core/Startup/startup_stm32f407vetx.s
