@@ -73,7 +73,7 @@ projects should not use them. */
 #endif
 
 #ifdef _FEDPICC
-	#include "libFreeRTOS/Include/portmacro.h"
+	#include "libFreeRTOS/include/portmacro.h"
 #endif
 
 #ifdef SDCC_CYGNAL

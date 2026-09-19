@@ -1,14 +1,14 @@
 INCLUDES := \
-  -Icore/Inc \
-  -Idrivers/STM32F4xx_HAL_Driver/Inc \
-  -Idrivers/STM32F4xx_HAL_Driver/Inc/Legacy \
+  -Icore/inc \
+  -Idrivers/STM32F4xx_HAL_Driver/inc \
+  -Idrivers/STM32F4xx_HAL_Driver/inc/Legacy \
   -Imiddlewares/Third_Party/FreeRTOS/Source/include \
   -Imiddlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2 \
   -Imiddlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F \
-  -Imiddlewares/ST/STM32_USB_Host_Library/Class/HID/Inc \
-  -Imiddlewares/ST/STM32_USB_Host_Library/core/Inc \
-  -Idrivers/CMSIS/Device/ST/STM32F4xx/Include \
-  -Idrivers/CMSIS/Include \
+  -Imiddlewares/ST/STM32_USB_Host_Library/Class/HID/inc \
+  -Imiddlewares/ST/STM32_USB_Host_Library/core/inc \
+  -Idrivers/CMSIS/Device/ST/STM32F4xx/include \
+  -Idrivers/CMSIS/include \
   -IUSB_HOST/Target \
   -IUSB_HOST/App \
   -IThird_Party/Fusion/Fusion \
