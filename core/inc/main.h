@@ -67,7 +67,7 @@ void Error_Handler(void);
 #define TIM1_CH1_Pin GPIO_PIN_9
 #define TIM1_CH1_GPIO_Port GPIOE
 #define LED_SYS_Pin GPIO_PIN_10
-#define LED_SYS_GPIO_Port GPIOE
+#define LED_SYS_GPIO_Port GPIOD
 #define TIM1_CH2_Pin GPIO_PIN_11
 #define TIM1_CH2_GPIO_Port GPIOE
 #define TIM1_CH3_Pin GPIO_PIN_13
