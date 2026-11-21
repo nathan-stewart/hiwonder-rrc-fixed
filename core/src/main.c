@@ -136,7 +136,9 @@ int main(void)
   MX_I2C2_Init();
   MX_UART5_Init();
   MX_USART2_UART_Init();
+#ifndef UART3_BOOT_ISOLATION
   MX_USART3_UART_Init();
+#endif
   MX_USART6_UART_Init();
   MX_TIM7_Init();
   MX_TIM3_Init();
@@ -148,6 +150,20 @@ int main(void)
 
   /* Initialize interrupts */
   MX_NVIC_Init();
+#ifdef BUZZER_TIM12_PROBE
+  /* Exercise the PA6 square-wave ISR before the scheduler and buzzer module. */
+  __HAL_TIM_SET_COUNTER(&htim12, 0U);
+  __HAL_TIM_SET_AUTORELOAD(&htim12, 49U); /* 100 kHz / 50 = 2 kHz */
+  __HAL_TIM_SET_COMPARE(&htim12, TIM_CHANNEL_1, 25U);
+  HAL_TIM_GenerateEvent(&htim12, TIM_EVENTSOURCE_UPDATE);
+  __HAL_TIM_CLEAR_FLAG(&htim12, TIM_FLAG_UPDATE | TIM_FLAG_CC1);
+  __HAL_TIM_ENABLE_IT(&htim12, TIM_IT_UPDATE | TIM_IT_CC1);
+  __HAL_TIM_ENABLE(&htim12);
+  HAL_Delay(3000);
+  __HAL_TIM_DISABLE(&htim12);
+  for (;;) {
+  }
+#endif
   /* USER CODE BEGIN 2 */
   LOG_DEBUG("Start...\r\n");
   packet_init();
@@ -227,6 +243,12 @@ void SystemClock_Config(void)
   */
 static void MX_NVIC_Init(void)
 {
+  /* DMA2 streams for the USART1 USB serial bridge. */
+  HAL_NVIC_SetPriority(DMA2_Stream2_IRQn, 5, 0);
+  HAL_NVIC_EnableIRQ(DMA2_Stream2_IRQn);
+  HAL_NVIC_SetPriority(DMA2_Stream7_IRQn, 5, 0);
+  HAL_NVIC_EnableIRQ(DMA2_Stream7_IRQn);
+
   /* DMA1_Stream0_IRQn interrupt configuration */
   HAL_NVIC_SetPriority(DMA1_Stream0_IRQn, 5, 0);
   HAL_NVIC_EnableIRQ(DMA1_Stream0_IRQn);
@@ -260,6 +282,9 @@ static void MX_NVIC_Init(void)
   /* USART2_IRQn interrupt configuration */
   HAL_NVIC_SetPriority(USART2_IRQn, 5, 0);
   HAL_NVIC_EnableIRQ(USART2_IRQn);
+  /* USART1_IRQn handles RX-idle events for the USB serial protocol. */
+  HAL_NVIC_SetPriority(USART1_IRQn, 5, 0);
+  HAL_NVIC_EnableIRQ(USART1_IRQn);
   /* USART3_IRQn interrupt configuration */
   HAL_NVIC_SetPriority(USART3_IRQn, 5, 0);
   HAL_NVIC_EnableIRQ(USART3_IRQn);

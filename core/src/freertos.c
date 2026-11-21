@@ -27,6 +27,10 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "lvgl.h"
+#ifdef UART1_TX_POLL_PROBE
+#include "checksum.h"
+#include "usart.h"
+#endif
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -51,6 +55,47 @@ typedef StaticEventGroup_t osStaticEventGroupDef_t;
 /* Private variables ---------------------------------------------------------*/
 /* USER CODE BEGIN Variables */
 
+#ifdef SCHEDULER_BLINK_PROBE
+volatile uint32_t scheduler_probe_app_ready;
+volatile uint32_t scheduler_probe_button_scans;
+static StaticTask_t scheduler_probe_control;
+static StackType_t scheduler_probe_stack[256];
+static const osThreadAttr_t scheduler_probe_attributes = {
+  .name = "scheduler_probe",
+  .cb_mem = &scheduler_probe_control,
+  .cb_size = sizeof(scheduler_probe_control),
+  .stack_mem = scheduler_probe_stack,
+  .stack_size = sizeof(scheduler_probe_stack),
+  .priority = osPriorityHigh,
+};
+
+static void scheduler_probe_entry(void *argument)
+{
+  /* Independent of app initialization and the software timer service. */
+  uint32_t last_scans = 0;
+#ifdef UART1_TX_POLL_PROBE
+  uint32_t last_uart_tx = 0;
+  uint8_t tx_probe[] = {0xAA, 0x55, 0x0B, 0x03, 0x54, 0x58, 0x21, 0x00};
+#endif
+  for (;;) {
+#ifdef UART1_TX_POLL_PROBE
+    if ((uint32_t)(HAL_GetTick() - last_uart_tx) >= 3000U) {
+      tx_probe[7] = (uint8_t)checksum_crc8(&tx_probe[2], 5);
+      (void)HAL_UART_Transmit(&huart1, tx_probe, sizeof(tx_probe), 100U);
+      last_uart_tx = HAL_GetTick();
+    }
+#endif
+    uint32_t scans = scheduler_probe_button_scans;
+    uint32_t delay = (scheduler_probe_app_ready && scans != last_scans) ? 500U : 100U;
+    last_scans = scans;
+    HAL_GPIO_WritePin(LED_SYS_GPIO_Port, LED_SYS_Pin, GPIO_PIN_SET);
+    osDelay(delay);
+    HAL_GPIO_WritePin(LED_SYS_GPIO_Port, LED_SYS_Pin, GPIO_PIN_RESET);
+    osDelay(delay);
+  }
+}
+#endif
+
 /* USER CODE END Variables */
 /* Definitions for defaultTask */
 osThreadId_t defaultTaskHandle;
@@ -59,13 +104,13 @@ const osThreadAttr_t defaultTask_attributes = {
   .stack_size = 256 * 4,
   .priority = (osPriority_t) osPriorityBelowNormal,
 };
-/* Definitions for imu_task */
-osThreadId_t imu_taskHandle;
-const osThreadAttr_t imu_task_attributes = {
-  .name = "imu_task",
-  .stack_size = 256 * 4,
-  .priority = (osPriority_t) osPriorityAboveNormal,
-};
+// /* Definitions for imu_task */
+// osThreadId_t imu_taskHandle;
+// const osThreadAttr_t imu_task_attributes = {
+//   .name = "imu_task",
+//   .stack_size = 256 * 4,
+//   .priority = (osPriority_t) osPriorityAboveNormal,
+// };
 /* Definitions for packet_tx_task */
 osThreadId_t packet_tx_taskHandle;
 const osThreadAttr_t packet_tx_task_attributes = {
@@ -393,7 +438,7 @@ void MX_FREERTOS_Init(void) {
   defaultTaskHandle = osThreadNew(StartDefaultTask, NULL, &defaultTask_attributes);
 
   /* creation of imu_task */
-  imu_taskHandle = osThreadNew(imu_task_entry, NULL, &imu_task_attributes);
+  // imu_taskHandle = osThreadNew(imu_task_entry, NULL, &imu_task_attributes);
 
   /* creation of packet_tx_task */
   packet_tx_taskHandle = osThreadNew(packet_tx_task_entry, NULL, &packet_tx_task_attributes);
@@ -417,6 +462,11 @@ void MX_FREERTOS_Init(void) {
   oled_taskHandle = osThreadNew(oled_task_entry, NULL, &oled_task_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
+#ifdef SCHEDULER_BLINK_PROBE
+    osThreadId_t probe = osThreadNew(scheduler_probe_entry, NULL,
+                                   &scheduler_probe_attributes);
+    configASSERT(probe != NULL);
+#endif
     /* add threads, ... */
   /* USER CODE END RTOS_THREADS */
 

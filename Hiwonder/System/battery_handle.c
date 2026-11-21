@@ -27,7 +27,7 @@ void battery_check_timer_callback(void *argument)
     static int battery_report_count = 0;
     battery_report_count++;
 
-    if(battery_report_count > (int)(1 * 1000 / BATTERY_TASK_PERIOD)) { /* Periodically send Bluetooth voltage report */
+    if(battery_report_count >= (int)(BATTERY_REPORT_INTERVAL_MS / BATTERY_TASK_PERIOD)) { /* Periodic battery telemetry report */
         battery_report_count = 0;
 		PacketReportBatteryVoltageTypeDef report;
 		report.sub_cmd = 0x04;

@@ -45,6 +45,11 @@ void button_timer_callback(void *argument)
 {
 	button_task_handler(buttons[0], BUTTON_TASK_PERIOD);
 	button_task_handler(buttons[1], BUTTON_TASK_PERIOD);
+#ifdef SCHEDULER_BLINK_PROBE
+    extern volatile uint32_t scheduler_probe_button_scans;
+    /* Count completed scans, so the heartbeat detects a stalled callback too. */
+    ++scheduler_probe_button_scans;
+#endif
 }
 
 

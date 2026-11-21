@@ -35,6 +35,8 @@ extern "C" {
 extern UART_HandleTypeDef huart5;
 
 extern UART_HandleTypeDef huart1;
+extern DMA_HandleTypeDef hdma_usart1_rx;
+extern DMA_HandleTypeDef hdma_usart1_tx;
 
 extern UART_HandleTypeDef huart2;
 

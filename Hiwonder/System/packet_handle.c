@@ -7,7 +7,6 @@
 #include "motors_param.h"
 #include <math.h>
 
-
 #pragma pack(1)
 typedef struct {
     uint8_t cmd;

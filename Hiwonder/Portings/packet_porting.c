@@ -62,8 +62,8 @@ static void packet_dma_receive_event_callback(UART_HandleTypeDef *huart, uint16_
 {
     int cur_index = packet_controller.rx_dma_buffer_index; /* Get current DMA-buffer index */
     packet_controller.rx_dma_buffer_index ^= 1;
-    HAL_UART_AbortReceive(&huart3);
-    HAL_UARTEx_ReceiveToIdle_DMA(&huart3, packet_controller.rx_dma_buffers[packet_controller.rx_dma_buffer_index], PACKET_RX_DMA_BUFFER_SIZE);
+    HAL_UART_AbortReceive(&huart1);
+    HAL_UARTEx_ReceiveToIdle_DMA(&huart1, packet_controller.rx_dma_buffers[packet_controller.rx_dma_buffer_index], PACKET_RX_DMA_BUFFER_SIZE);
     lwrb_write(packet_controller.rx_fifo, packet_controller.rx_dma_buffers[cur_index], length); /* Write received data into FIFO ring buffer */
     osSemaphoreRelease(packet_rx_not_emptyHandle); /* Signal receive-buffer nonempty */
 }
@@ -72,11 +72,11 @@ static void packet_dma_receive_event_callback(UART_HandleTypeDef *huart, uint16_
 /** * @brief Start UART protocol reception * @retval void */
 void packet_start_recv(void)
 {
-    HAL_UART_AbortReceive(&huart3);
-    HAL_UART_RegisterCallback(&huart3, HAL_UART_ERROR_CB_ID, packet_uart_error_callblack);
-    HAL_UART_RegisterRxEventCallback(&huart3, packet_dma_receive_event_callback); /* Register receive-event callback */
+    HAL_UART_AbortReceive(&huart1);
+    HAL_UART_RegisterCallback(&huart1, HAL_UART_ERROR_CB_ID, packet_uart_error_callblack);
+    HAL_UART_RegisterRxEventCallback(&huart1, packet_dma_receive_event_callback); /* Register receive-event callback */
     /* Use ReceiveToIdle_DMA; it triggers a receive callback when the DMA buffer fills or the UART becomes idle */
-    HAL_UARTEx_ReceiveToIdle_DMA(&huart3, packet_controller.rx_dma_buffers[packet_controller.rx_dma_buffer_index], PACKET_RX_DMA_BUFFER_SIZE);
+    HAL_UARTEx_ReceiveToIdle_DMA(&huart1, packet_controller.rx_dma_buffers[packet_controller.rx_dma_buffer_index], PACKET_RX_DMA_BUFFER_SIZE);
     /* Start reception */
 }
 
@@ -91,7 +91,7 @@ static void packet_uart_error_callblack(UART_HandleTypeDef *huart)
 void packet_rx_task_entry(void *argument)
 {
     osSemaphoreAcquire(packet_rx_not_emptyHandle, 0); /* Semaphore defaults nonzero; clear it first */
-    __HAL_UNLOCK(&huart3);
+    __HAL_UNLOCK(&huart1);
     packet_start_recv();
     for(;;) {
         osSemaphoreAcquire(packet_rx_not_emptyHandle, osWaitForever); /* Wait for receive buffer nonempty */
@@ -107,8 +107,8 @@ void packet_tx_task_entry(void *argument)
         osSemaphoreAcquire(packet_tx_idleHandle, osWaitForever); /* Wait for transmit-idle signal */
         osStatus_t status = osMessageQueueGet(packet_tx_queueHandle, &packet_controller.tx_dma_buffer, NULL, osWaitForever); /* Take data from transmit queue */
         if(osOK == status) {
-            HAL_UART_RegisterCallback(&huart3, HAL_UART_TX_COMPLETE_CB_ID, packet_dma_transmit_finished); /* Register DMA receive-complete callback */
-            HAL_UART_Transmit_DMA(&huart3, (uint8_t*)packet_controller.tx_dma_buffer, packet_controller.tx_dma_buffer->data_length + 5);  /* Start DMA transmission*/
+            HAL_UART_RegisterCallback(&huart1, HAL_UART_TX_COMPLETE_CB_ID, packet_dma_transmit_finished); /* Register DMA receive-complete callback */
+            HAL_UART_Transmit_DMA(&huart1, (uint8_t*)packet_controller.tx_dma_buffer, packet_controller.tx_dma_buffer->data_length + 5);  /* Start DMA transmission*/
         }
     }
 }
@@ -120,8 +120,8 @@ static void packet_dma_transmit_finished(UART_HandleTypeDef * huart)
     lwmem_free(packet_controller.tx_dma_buffer);
     osStatus_t status = osMessageQueueGet(packet_tx_queueHandle, &packet_controller.tx_dma_buffer, NULL, 0); /* Take data from transmit queue */
     if(osOK == status) {
-        HAL_UART_RegisterCallback(&huart3, HAL_UART_TX_COMPLETE_CB_ID, packet_dma_transmit_finished); /* Register DMA receive-complete callback */
-        HAL_UART_Transmit_DMA(&huart3, (uint8_t*)packet_controller.tx_dma_buffer, packet_controller.tx_dma_buffer->data_length + 5); /* Start DMA transmission*/
+        HAL_UART_RegisterCallback(&huart1, HAL_UART_TX_COMPLETE_CB_ID, packet_dma_transmit_finished); /* Register DMA receive-complete callback */
+        HAL_UART_Transmit_DMA(&huart1, (uint8_t*)packet_controller.tx_dma_buffer, packet_controller.tx_dma_buffer->data_length + 5); /* Start DMA transmission*/
     } else {
         osSemaphoreRelease(packet_tx_idleHandle); /* Signal transmit idle */
     }

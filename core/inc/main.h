@@ -97,7 +97,7 @@ void Error_Handler(void);
 #define PWM_SERVO_3_GPIO_Port GPIOC
 #define PWM_SERVO_4_Pin GPIO_PIN_9
 #define PWM_SERVO_4_GPIO_Port GPIOC
-#define BUZZER_Pin GPIO_PIN_8
+#define BUZZER_Pin GPIO_PIN_6
 #define BUZZER_GPIO_Port GPIOA
 #define DBG_TX_Pin GPIO_PIN_9
 #define DBG_TX_GPIO_Port GPIOA

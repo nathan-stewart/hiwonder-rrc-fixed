@@ -38,7 +38,9 @@ void button_event_callback(ButtonObjectTypeDef *button,  ButtonEventIDEnum event
 
 void app_task_entry(void *argument)
 {
+#ifndef SCHEDULER_BLINK_PROBE
     extern osTimerId_t led_timerHandle;
+#endif
     extern osTimerId_t buzzer_timerHandle;
     extern osTimerId_t button_timerHandle;
     extern osTimerId_t battery_check_timerHandle;
@@ -50,16 +52,52 @@ void app_task_entry(void *argument)
 	serial_servo_init();
     leds_init();
     buzzers_init();
+#ifdef BUZZER_GPIO_SQUARE_PROBE
+    /* Bypass the buzzer queue and TIM12; test PA6 and the board buzzer circuit directly. */
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    DWT->CYCCNT = 0;
+    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+    const uint32_t half_period_cycles = SystemCoreClock / 4000U;
+    for (unsigned i = 0; i < 2000; ++i) {
+        HAL_GPIO_WritePin(BUZZER_GPIO_Port, BUZZER_Pin, GPIO_PIN_SET);
+        uint32_t start = DWT->CYCCNT;
+        while ((uint32_t)(DWT->CYCCNT - start) < half_period_cycles) { }
+        HAL_GPIO_WritePin(BUZZER_GPIO_Port, BUZZER_Pin, GPIO_PIN_RESET);
+        start = DWT->CYCCNT;
+        while ((uint32_t)(DWT->CYCCNT - start) < half_period_cycles) { }
+    }
+#endif
+#ifdef BUZZER_GPIO_PROBE
+    /* Pulse PA6 directly to separate GPIO/board output from TIM12. */
+    for (unsigned i = 0; i < 150; ++i) {
+        HAL_GPIO_WritePin(BUZZER_GPIO_Port, BUZZER_Pin, GPIO_PIN_SET);
+        osDelay(1);
+        HAL_GPIO_WritePin(BUZZER_GPIO_Port, BUZZER_Pin, GPIO_PIN_RESET);
+        osDelay(1);
+    }
+#endif
     buttons_init();
 	
     button_register_callback(buttons[0], button_event_callback);
     button_register_callback(buttons[1], button_event_callback);
 
+#ifndef SCHEDULER_BLINK_PROBE
     osTimerStart(led_timerHandle, LED_TASK_PERIOD);
     osTimerStart(buzzer_timerHandle, BUZZER_TASK_PERIOD);
     osTimerStart(button_timerHandle, BUTTON_TASK_PERIOD);
     osTimerStart(battery_check_timerHandle, BATTERY_TASK_PERIOD);
+#else
+    osStatus_t buzzer_status = osTimerStart(buzzer_timerHandle, BUZZER_TASK_PERIOD);
+    osStatus_t button_status = osTimerStart(button_timerHandle, BUTTON_TASK_PERIOD);
+    osStatus_t battery_status = osTimerStart(battery_check_timerHandle, BATTERY_TASK_PERIOD);
+#endif
     packet_handle_init();
+#ifdef SCHEDULER_BLINK_PROBE
+    extern volatile uint32_t scheduler_probe_app_ready;
+    /* The heartbeat also requires successful app initialization and timer starts. */
+    scheduler_probe_app_ready = (buzzer_status == osOK && button_status == osOK &&
+                                 battery_status == osOK);
+#endif
 
 //    char msg = '\0';
 //    uint8_t msg_prio;

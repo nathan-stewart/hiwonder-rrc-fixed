@@ -21,6 +21,36 @@ DEFS := \
   -DLV_CONF_INCLUDE_SIMPLE \
   -DLV_LVGL_H_INCLUDE_SIMPLE
 
+# Diagnostic build: blink the system LED from a dedicated RTOS task.
+ifeq ($(SCHEDULER_BLINK_PROBE),1)
+DEFS += -DSCHEDULER_BLINK_PROBE
+endif
+
+# Diagnostic build: send a known packet directly through USART1, bypassing the packet queue/DMA.
+ifeq ($(UART1_TX_POLL_PROBE),1)
+DEFS += -DUART1_TX_POLL_PROBE
+endif
+
+# Diagnostic build: drive PA6 directly at an audible frequency during app initialization.
+ifeq ($(BUZZER_GPIO_SQUARE_PROBE),1)
+DEFS += -DBUZZER_GPIO_SQUARE_PROBE
+endif
+
+# Diagnostic build: isolate USART3 pin/peripheral setup during boot.
+ifeq ($(UART3_BOOT_ISOLATION),1)
+DEFS += -DUART3_BOOT_ISOLATION
+endif
+
+# Diagnostic build: pulse the buzzer GPIO directly, without TIM12.
+ifeq ($(BUZZER_GPIO_PROBE),1)
+DEFS += -DBUZZER_GPIO_PROBE
+endif
+
+# Diagnostic build: drive PA6 as a TIM12 square wave before RTOS startup.
+ifeq ($(BUZZER_TIM12_PROBE),1)
+DEFS += -DBUZZER_TIM12_PROBE
+endif
+
 CPU := -mcpu=cortex-m4 -mthumb
 FPU := -mfpu=fpv4-sp-d16 -mfloat-abi=hard
 
