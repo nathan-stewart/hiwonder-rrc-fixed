@@ -25,6 +25,7 @@
 #include "global.h"
 #include "tim.h"
 #include "serial_servo.h"
+#include "packet_handle.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -543,6 +544,7 @@ void TIM7_IRQHandler(void)
         for(int i = 0; i < 4; ++i) {
             encoder_motor_control(motors[i], 0.01);
         }
+        motor_diagnostics_capture_from_isr();
     }
   /* USER CODE END TIM7_IRQn 0 */
   /* USER CODE BEGIN TIM7_IRQn 1 */

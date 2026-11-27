@@ -17,6 +17,7 @@ struct EncoderMotorObject{
     float tps;              /**< @brief ticks per second counter frequency */
     float rps;              /**< @brief revolutions per second output-shaft speed in revolutions per second */
     int current_pulse;      /**< @brief Current PWM output; sign selects direction */
+    int applied_pulse;      /**< @brief Last signed pulse passed to the hardware callback */
     uint8_t control_enabled; /**< @brief Closed-loop speed-control enable; STOP clears this flag. */
     PID_ControllerTypeDef pid_controller; /**< @brief PID controller */
 

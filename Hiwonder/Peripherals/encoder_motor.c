@@ -2,7 +2,6 @@
 
 
 #include "encoder_motor.h"
-#include "gpio.h"
 #include <math.h>
 
 /** * @brief Update encoder-motor speed measurement * @detials * @param self encoder-motor object pointer * @param period Time since previous update (update period), in seconds * @param counter current encoder count * @retval None.
@@ -26,28 +25,29 @@ void encoder_motor_control(EncoderMotorObjectTypeDef *self, float period)
     if(!self->control_enabled) {
         self->set_pulse(self, 0);
         self->current_pulse = 0;
+        self->applied_pulse = 0;
         return;
     }
 
-    if(!HAL_GPIO_ReadPin(MOTOR_ENABLE_GPIO_Port, MOTOR_ENABLE_Pin)) {
-        /* * Zero speed is still normal closed-loop control, but once the motor is near standstill, * The accumulated PWM state must be cleared. The original implementation could leave it unchanged after PID output returned to 0, * leaving current_pulse nonzero and causing the motor to continue turning after a 0-rps command. */
-        if(fabsf(self->pid_controller.set_point) < 0.0001f && fabsf(self->rps) < 0.02f) {
-            self->pid_controller.previous_0_err = 0;
-            self->pid_controller.previous_1_err = 0;
-            self->pid_controller.output = 0;
-            self->current_pulse = 0;
-            self->set_pulse(self, 0);
-            return;
-        }
-
-        pid_controller_update(&self->pid_controller, self->rps, period);   /* Update PID controller */
-        pulse = self->current_pulse + self->pid_controller.output; /* Compute new PWM value */
-
-        /* Clamp the PWM output according to timer configuration; in this example timer duty cycle 0-100 corresponds to command 0-1000 */
-        pulse = pulse > 1000 ?  1000 : pulse;
-        pulse = pulse < -1000 ? -1000 : pulse;
+    /* * Zero speed is still normal closed-loop control, but once the motor is near standstill, * The accumulated PWM state must be cleared. The original implementation could leave it unchanged after PID output returned to 0, * leaving current_pulse nonzero and causing the motor to continue turning after a 0-rps command. */
+    if(fabsf(self->pid_controller.set_point) < 0.0001f && fabsf(self->rps) < 0.02f) {
+        self->pid_controller.previous_0_err = 0;
+        self->pid_controller.previous_1_err = 0;
+        self->pid_controller.output = 0;
+        self->current_pulse = 0;
+        self->applied_pulse = 0;
+        self->set_pulse(self, 0);
+        return;
     }
-    self->set_pulse(self, pulse > -250 && pulse < 250 ? 0 : pulse); /* Set the new PWM value and enforce a minimum magnitude; too little PWM only makes the motor buzz without moving */
+
+    pid_controller_update(&self->pid_controller, self->rps, period);   /* Update PID controller */
+    pulse = self->current_pulse + self->pid_controller.output; /* Compute new PWM value */
+
+    /* Clamp the PWM output according to timer configuration; in this example timer duty cycle 0-100 corresponds to command 0-1000 */
+    pulse = pulse > 1000 ?  1000 : pulse;
+    pulse = pulse < -1000 ? -1000 : pulse;
+    self->applied_pulse = pulse > -250 && pulse < 250 ? 0 : (int)pulse;
+    self->set_pulse(self, self->applied_pulse); /* Set the new PWM value and enforce a minimum magnitude; too little PWM only makes the motor buzz without moving */
     self->current_pulse = pulse; /* Record new PWM value */
 }
 
@@ -68,6 +68,7 @@ void encoder_motor_stop(EncoderMotorObjectTypeDef *self)
     self->pid_controller.previous_1_err = 0;
     self->pid_controller.output = 0;
     self->current_pulse = 0;
+    self->applied_pulse = 0;
     if(self->set_pulse != NULL) {
         self->set_pulse(self, 0);
     }
@@ -83,6 +84,7 @@ void encoder_motor_object_init(EncoderMotorObjectTypeDef *self)
     self->tps = 0;
     self->rps = 0;
     self->current_pulse = 0;
+    self->applied_pulse = 0;
     self->control_enabled = 1;
     self->ticks_overflow = 0;
     self->ticks_per_circle = 9999; /* Encoder counts per output-shaft revolution; set according to the actual motor */

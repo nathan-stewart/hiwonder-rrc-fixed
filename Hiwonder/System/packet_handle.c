@@ -7,6 +7,30 @@
 #include "motors_param.h"
 #include <math.h>
 
+#define MOTOR_DIAGNOSTIC_QUERY 6u
+#define MOTOR_DIAGNOSTIC_REPLY 0x86u
+
+typedef struct {
+    volatile uint32_t sequence;
+    volatile uint32_t tim7_ticks;
+    volatile uint8_t control_enabled;
+    volatile uint8_t pd3_high;
+    volatile float measured_rps;
+    volatile float pid_output;
+    volatile int16_t current_pwm;
+    volatile int16_t last_pwm_command;
+    volatile uint16_t tim1_ccr3;
+    volatile uint16_t tim1_ccr4;
+    volatile uint16_t tim1_ccer;
+    volatile uint16_t tim1_bdtr;
+    volatile uint16_t tim1_cr1;
+} MotorDiagnosticSnapshot;
+
+static volatile MotorDiagnosticSnapshot motor_diagnostic_snapshot[4];
+static volatile uint32_t motor_callback_entries;
+static volatile uint32_t motor_single_accepted[4];
+static volatile uint32_t motor_tim7_ticks;
+
 #pragma pack(1)
 typedef struct {
     uint8_t cmd;
@@ -382,6 +406,7 @@ static int motor_id_valid(uint8_t motor_id)
 
 static void packet_motor_handle(struct PacketRawFrame *frame)
 {
+    ++motor_callback_entries;
     if(frame->data_length < 1) {
         return;
     }
@@ -396,6 +421,7 @@ static void packet_motor_handle(struct PacketRawFrame *frame)
                 return;
             }
             encoder_motor_set_speed(motors[cmd->motor_id], cmd->speed);
+            ++motor_single_accepted[cmd->motor_id];
             break;
         }
 
@@ -457,8 +483,70 @@ static void packet_motor_handle(struct PacketRawFrame *frame)
             break;
         }
 
+        case MOTOR_DIAGNOSTIC_QUERY: {
+            if(frame->data_length != 2 || frame->data_and_checksum[1] >= 4) {
+                return;
+            }
+            uint8_t motor_id = frame->data_and_checksum[1];
+            volatile MotorDiagnosticSnapshot *snapshot = &motor_diagnostic_snapshot[motor_id];
+            uint32_t sequence_start;
+            uint32_t sequence_end;
+            PacketReportMotorDiagnosticTypeDef report;
+            for(;;) {
+                sequence_start = snapshot->sequence;
+                if(sequence_start & 1u) {
+                    continue;
+                }
+                report.command = MOTOR_DIAGNOSTIC_REPLY;
+                report.motor_id = motor_id;
+                report.control_enabled = snapshot->control_enabled;
+                report.pd3_high = snapshot->pd3_high;
+                report.motor_callback_entries = motor_callback_entries;
+                report.single_commands_accepted = motor_single_accepted[motor_id];
+                report.tim7_ticks = snapshot->tim7_ticks;
+                report.measured_rps = snapshot->measured_rps;
+                report.pid_output = snapshot->pid_output;
+                report.current_pwm = snapshot->current_pwm;
+                report.last_pwm_command = snapshot->last_pwm_command;
+                report.tim1_ccr3 = snapshot->tim1_ccr3;
+                report.tim1_ccr4 = snapshot->tim1_ccr4;
+                report.tim1_ccer = snapshot->tim1_ccer;
+                report.tim1_bdtr = snapshot->tim1_bdtr;
+                report.tim1_cr1 = snapshot->tim1_cr1;
+                sequence_end = snapshot->sequence;
+                if(sequence_start == sequence_end) {
+                    break;
+                }
+            }
+            packet_transmit(&packet_controller, PACKET_FUNC_MOTOR, &report, sizeof(report));
+            break;
+        }
+
         default:
             break;
+    }
+}
+
+void motor_diagnostics_capture_from_isr(void)
+{
+    ++motor_tim7_ticks;
+    for(uint8_t i = 0; i < 4; ++i) {
+        EncoderMotorObjectTypeDef *motor = motors[i];
+        volatile MotorDiagnosticSnapshot *snapshot = &motor_diagnostic_snapshot[i];
+        ++snapshot->sequence;
+        snapshot->tim7_ticks = motor_tim7_ticks;
+        snapshot->control_enabled = motor->control_enabled;
+        snapshot->pd3_high = HAL_GPIO_ReadPin(GPIOD, GPIO_PIN_3) == GPIO_PIN_SET;
+        snapshot->measured_rps = motor->rps;
+        snapshot->pid_output = motor->pid_controller.output;
+        snapshot->current_pwm = (int16_t)motor->current_pulse;
+        snapshot->last_pwm_command = (int16_t)motor->applied_pulse;
+        snapshot->tim1_ccr3 = (uint16_t)__HAL_TIM_GET_COMPARE(&htim1, TIM_CHANNEL_3);
+        snapshot->tim1_ccr4 = (uint16_t)__HAL_TIM_GET_COMPARE(&htim1, TIM_CHANNEL_4);
+        snapshot->tim1_ccer = (uint16_t)TIM1->CCER;
+        snapshot->tim1_bdtr = (uint16_t)TIM1->BDTR;
+        snapshot->tim1_cr1 = (uint16_t)TIM1->CR1;
+        ++snapshot->sequence;
     }
 }
 

@@ -20,7 +20,7 @@ Do not optimize for compatibility with the original Keil project or for upstream
 - Visible blue/system LED on this board is PD10, active low.
 - Original source labels LED_SYS as PE10; PE10 does not control the visible system LED on this board.
 - PD10 must be removed from the CubeMX-generated unused/analog GPIO mask when used as LED_SYS.
-- PD3 participates in the motor-control enable/gate path in the current source. Its exact board-level meaning and runtime state are still being verified. Do not use it for diagnostics.
+- PD3 is unconnected in the RRC Lite V1.0 schematic (STM32 U1 pin 84 has no off-chip net). It is not a motor enable, driver fault, switch, or hardware interlock. Configure it as an unused analog input with no pull, and do not use it to gate motor control. The former `MOTOR_ENABLE` source designation was incorrect.
 - PD9 is MASTER_RX. Do not drive it as a diagnostic output.
 - PD11-PD14 are LCD pins. Do not repurpose them casually.
 - USB serial bridge is separate from the STM32 and may stay enumerated even when the application firmware is dead.
@@ -143,13 +143,9 @@ UART RX
 -> motor PWM callback
 ```
 
-A significant gate in the current source is PD3.
+The schematic investigation established that PD3 is unconnected and has no relationship to the motor driver. The DRV8870 motor inputs are PE13 (IN2) and PE14 (IN1); the driver has no separate enable or fault output. Do not reinstate a PD3 software gate or interpret its raw input level as hardware state.
 
-The encoder motor controller only applies PID output while the PD3 input reads low. When PD3 reads high, PWM is forced to zero.
-
-PD3 is currently configured as an input with no internal pull.
-
-Do not assume the PD3 behavior or any other source pin mapping is correct merely because it exists in the vendor source. This board has already demonstrated stale vendor hardware assumptions, including:
+Do not assume any source pin mapping is correct merely because it exists in vendor-derived source. This board has already demonstrated stale vendor hardware assumptions, including:
 
 - 8 MHz HSE in source versus the actual 16 MHz crystal
 - PE10 system LED in source versus the actual PD10 LED
@@ -157,8 +153,7 @@ Do not assume the PD3 behavior or any other source pin mapping is correct merely
 Before modifying motor behavior:
 
 1. verify current motor IDs against the physical silk-screened motor ports
-2. determine the intended hardware meaning and actual runtime state of PD3
-3. trace the existing stock motor-control path before adding new protocol behavior
+2. trace the existing stock motor-control path before adding new protocol behavior
 
 Do not keep increasing requested RPS when diagnosing complete lack of motion. Once a command is already above the configured controller clamp or practical breakaway region, higher values do not provide useful information.
 
@@ -307,7 +302,7 @@ The progression is currently proven through battery telemetry and button operati
 The crawler motors may move unexpectedly during firmware testing.
 
 - Keep tracks/wheels safely supported.
-- Do not experiment with PD3 as a status or diagnostic pin.
+- Do not use PD3 as a status, diagnostic, enable, or interlock signal; it is unconnected in the schematic.
 - Treat STOP behavior as safety-critical.
 - Do not flash the old lesson/demo HEX as the target firmware.
 - Do not perform read-unprotect; the factory backup was obtained without it.
