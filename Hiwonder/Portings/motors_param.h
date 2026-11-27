@@ -37,14 +37,15 @@ typedef enum {
 #define MOTOR_JGB528_PID_KD  12.0f
 #define MOTOR_JGB528_RPS_LIMIT 1.1f 
 
-/* The motor shaft generates 11 pulses/rev. The counter counts both rising and falling edges of phases A and B, giving 4 counts per pulse; gear ratio is 90.0:1. * Thus one output-shaft revolution changes the counter by 11.0 * 4.0 * 90.0 = 3960 counts */
-#define MOTOR_DEFAULT_TICKS_PER_CIRCLE 3960.0f
+/* Calibrated output-shaft encoder divisor for this drivetrain. */
+#define MOTOR_DEFAULT_ENCODER_DIVISOR 1872u
 #define MOTOR_DEFAULT_PID_KP  63.0f
 #define MOTOR_DEFAULT_PID_KI  2.6f
 #define MOTOR_DEFAULT_PID_KD  2.4f
 #define MOTOR_DEFAULT_RPS_LIMIT 1.35f
 
 void set_motor_type(EncoderMotorObjectTypeDef *motor, MotorTypeEnum type);
+void set_motor_encoder_divisor(uint16_t divisor);
 
 #endif
 

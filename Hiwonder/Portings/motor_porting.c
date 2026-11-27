@@ -7,6 +7,7 @@
 /* Global variables */
 EncoderMotorObjectTypeDef *motors[4];
 MotorWatchdogTypeDef motor_watchdog;
+static uint16_t configured_encoder_divisor = MOTOR_DEFAULT_ENCODER_DIVISOR;
 
 void motor_watchdog_control_tick_from_isr(void)
 {
@@ -49,6 +50,21 @@ void set_motor_type(EncoderMotorObjectTypeDef *motor, MotorTypeEnum type) {
 		default:
 			break;
 	}
+    /* Encoder calibration is independent of the selected motor PID profile. */
+    motor->ticks_per_circle = configured_encoder_divisor;
+}
+
+void set_motor_encoder_divisor(uint16_t divisor)
+{
+    if(divisor == 0u) {
+        return;
+    }
+    configured_encoder_divisor = divisor;
+    for(uint8_t i = 0; i < 4; ++i) {
+        if(motors[i] != NULL) {
+            motors[i]->ticks_per_circle = divisor;
+        }
+    }
 }
 
 void motors_init(void)
@@ -56,7 +72,7 @@ void motors_init(void)
     for(int i = 0; i < 4; ++i) {
         motors[i] = LWMEM_CCM_MALLOC(sizeof( EncoderMotorObjectTypeDef));
         encoder_motor_object_init(motors[i]);
-        motors[i]->ticks_per_circle = MOTOR_DEFAULT_TICKS_PER_CIRCLE;
+        motors[i]->ticks_per_circle = configured_encoder_divisor;
         motors[i]->rps_limit = MOTOR_DEFAULT_RPS_LIMIT;
         motors[i]->pid_controller.set_point = 0.0f;
         motors[i]->pid_controller.kp = MOTOR_DEFAULT_PID_KP;

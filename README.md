@@ -41,6 +41,14 @@ uint16 timeout in milliseconds, and a little-endian uint32 cumulative timeout
 count. The counter saturates at `0xffffffff` and resets with the MCU. Neither
 the query nor periodic telemetry refreshes the watchdog.
 
+Encoder counts per output-shaft revolution are configured independently from
+the motor type profile. The default divisor is 1872. MOTOR payload
+`[0x08, divisor_lo, divisor_hi]` sets a nonzero little-endian uint16 divisor
+for all four channels. Motor profile selection continues to set its original
+PID gains and speed limits, then reapplies the configured encoder divisor.
+This divisor affects encoder-derived speed and closed-loop PID feedback; the
+telemetry packet's cumulative counts remain raw hardware counts.
+
 The quadrature timers use ARR=60,000, giving 60,001 counter states. Cumulative
 counts are updated from the signed shortest modulo delta between 100 Hz timer
 samples. This handles both wrap directions; it assumes fewer than half the

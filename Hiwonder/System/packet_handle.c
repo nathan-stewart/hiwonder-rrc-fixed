@@ -12,6 +12,7 @@
 #define MOTOR_DIAGNOSTIC_REPLY 0x86u
 #define MOTOR_WATCHDOG_QUERY 7u
 #define MOTOR_WATCHDOG_REPLY 0x87u
+#define MOTOR_SET_ENCODER_DIVISOR 8u
 #define MOTOR_ENCODER_TELEMETRY 0x88u
 
 #define MOTOR_CONTROL_PERIOD_US 10000u
@@ -548,6 +549,21 @@ static void packet_motor_handle(struct PacketRawFrame *frame)
                     set_motor_type(motors[i], (MotorTypeEnum)cmd->type);
                 }
             }
+            motor_state_unlock(primask);
+            break;
+        }
+
+        case MOTOR_SET_ENCODER_DIVISOR: { /* Independent encoder counts/revolution */
+            if(frame->data_length != 3u) {
+                return;
+            }
+            uint16_t divisor = (uint16_t)frame->data_and_checksum[1] |
+                               (uint16_t)((uint16_t)frame->data_and_checksum[2] << 8);
+            if(divisor == 0u) {
+                return;
+            }
+            uint32_t primask = motor_state_lock();
+            set_motor_encoder_divisor(divisor);
             motor_state_unlock(primask);
             break;
         }

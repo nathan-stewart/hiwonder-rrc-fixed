@@ -86,6 +86,7 @@ MOTOR_MULTI   1
 STOP_SINGLE   2
 STOP_MULTI    3
 SET_TYPE      5
+SET_ENCODER_DIVISOR 8
 ```
 
 Desired fork behavior:
@@ -95,6 +96,8 @@ Desired fork behavior:
 - a later speed command may re-enable the channel
 
 Do not collapse STOP into a zero-speed command.
+The encoder divisor is independently configurable and must not be replaced
+by motor profile selection; the drivetrain default is 1872 counts/revolution.
 
 ## Current bring-up status
 
