@@ -26,7 +26,7 @@ void packet_recv(struct PacketController *self)
         avaliable = avaliable > PACKET_PARSE_BUFFER_SIZE ? PACKET_PARSE_BUFFER_SIZE : avaliable;
         readed_len = lwrb_read(self->rx_fifo, data, avaliable);
 
-        for(int i = 0; i < readed_len; ++i) {
+        for(size_t i = 0; i < readed_len; ++i) {
             //printf("%0.2X ", data[i]);
             switch(self->state) {
                 case PACKET_CONTROLLER_STATE_STARTBYTE1: /* Process frame-header marker 1 */
@@ -93,7 +93,11 @@ int packet_transmit(struct PacketController *self, uint8_t func, void* data, siz
 {
     struct PacketRawFrame *p = packet_serialize(func, data, data_len);
     if(NULL != p) {
-        return self->send_packet(self, p);
+        int status = self->send_packet(self, p);
+        if(status != 0) {
+            lwmem_free(p);
+        }
+        return status;
     }
     return -2;
 }

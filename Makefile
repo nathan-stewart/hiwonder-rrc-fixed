@@ -5,6 +5,7 @@ TARGET := RosRobotControllerM4
 BUILD_DIR := build-gcc
 
 PREFIX ?= arm-none-eabi-
+HOST_CC ?= cc
 CC      := $(PREFIX)gcc
 AS      := $(PREFIX)gcc
 OBJCOPY := $(PREFIX)objcopy
@@ -75,7 +76,7 @@ ASM_OBJECTS := $(addprefix $(BUILD_DIR)/,$(ASM_SOURCES:.s=.o))
 OBJECTS := $(C_OBJECTS) $(ASM_OBJECTS)
 DEPS := $(C_OBJECTS:.o=.d)
 
-.PHONY: all clean size toolchain
+.PHONY: all clean size toolchain test
 
 all: $(BUILD_DIR)/$(TARGET).elf $(BUILD_DIR)/$(TARGET).hex $(BUILD_DIR)/$(TARGET).bin size
 
@@ -102,6 +103,17 @@ size: $(BUILD_DIR)/$(TARGET).elf
 
 toolchain:
 	$(CC) --version
+
+test:
+	@mkdir -p /tmp/rrc_fixed_tests
+	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -I Hiwonder/Peripherals \
+	  tests/test_encoder_count.c Hiwonder/Peripherals/encoder_count.c \
+	  -o /tmp/rrc_fixed_tests/test_encoder_count
+	/tmp/rrc_fixed_tests/test_encoder_count
+	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -I Hiwonder/Peripherals \
+	  tests/test_motor_watchdog.c Hiwonder/Peripherals/motor_watchdog.c \
+	  -o /tmp/rrc_fixed_tests/test_motor_watchdog
+	/tmp/rrc_fixed_tests/test_motor_watchdog
 
 clean:
 	rm -rf $(BUILD_DIR)

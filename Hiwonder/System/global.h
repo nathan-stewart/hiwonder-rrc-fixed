@@ -22,6 +22,7 @@
 #include "display.h"
 #include "display_st7735.h"
 #include "encoder_motor.h"
+#include "motor_watchdog.h"
 #include "pid.h"
 #include "log.h"
 #include "pwm_servo.h"
@@ -41,6 +42,7 @@ extern DisplayObjectTypeDef *lcd;
 extern IMU_ObjectTypeDef *imus[1];
 extern PWMServoObjectTypeDef *pwm_servos[4];
 extern EncoderMotorObjectTypeDef *motors[4];
+extern MotorWatchdogTypeDef motor_watchdog;
 extern ChassisTypeDef *chassis;
 extern SerialServoControllerTypeDef serial_servo_controller;
 
@@ -52,6 +54,7 @@ typedef struct{
 
 
 void set_chassis_type(uint8_t chassis_type);
+void motor_watchdog_control_tick_from_isr(void);
 
 
 #endif

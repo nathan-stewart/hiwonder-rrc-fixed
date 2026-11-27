@@ -89,4 +89,11 @@ typedef struct {
     uint16_t tim1_bdtr;
     uint16_t tim1_cr1;
 } PacketReportMotorDiagnosticTypeDef;
+
+typedef struct {
+    uint8_t command;
+    uint8_t flags; /* bit 0: armed, bit 1: most recent expiry occurred */
+    uint16_t timeout_ms;
+    uint32_t timeout_count;
+} PacketReportMotorWatchdogTypeDef;
 #pragma pack()

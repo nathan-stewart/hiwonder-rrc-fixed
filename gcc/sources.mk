@@ -246,6 +246,8 @@ C_SOURCES := \
   Hiwonder/Peripherals/pwm_servo.c \
   Hiwonder/Peripherals/serial_servo.c \
   Hiwonder/Peripherals/encoder_motor.c \
+  Hiwonder/Peripherals/encoder_count.c \
+  Hiwonder/Peripherals/motor_watchdog.c \
   Hiwonder/Misc/checksum.c \
   Hiwonder/Misc/log.c \
   Hiwonder/Misc/packet.c \

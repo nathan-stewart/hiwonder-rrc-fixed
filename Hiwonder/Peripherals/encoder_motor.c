@@ -2,15 +2,33 @@
 
 
 #include "encoder_motor.h"
+#include "encoder_count.h"
 #include <math.h>
 
 /** * @brief Update encoder-motor speed measurement * @detials * @param self encoder-motor object pointer * @param period Time since previous update (update period), in seconds * @param counter current encoder count * @retval None.
 */
-void encoder_update(EncoderMotorObjectTypeDef *self, float period, int64_t counter)
+void encoder_update(EncoderMotorObjectTypeDef *self, float period,
+                    uint32_t timer_count, uint32_t timer_modulus)
 {
-    counter = counter + self->overflow_num * self->ticks_overflow; /* Total count; 60000 depends on the configured timer overflow value */
-    int delta_count = counter - self->counter;
-    self->counter = counter; /* Store new count value */
+    int32_t delta_count;
+
+    if(timer_modulus < 2u || timer_count >= timer_modulus ||
+       !isfinite(period) || period <= 0.0f) {
+        return;
+    }
+
+    if(!self->timer_count_initialized) {
+        self->previous_timer_count = timer_count;
+        self->timer_count_initialized = 1;
+        return;
+    }
+
+    if(!encoder_count_delta(self->previous_timer_count, timer_count,
+                            timer_modulus, &delta_count)) {
+        return;
+    }
+    self->previous_timer_count = timer_count;
+    encoder_count_accumulate(&self->counter, delta_count);
     self->tps = (float)delta_count / period * 0.9f + self->tps * 0.1f; /* Compute pulse frequency */
     self->rps = self->tps / self->ticks_per_circle; /* Compute speed in rps */
 }
@@ -80,13 +98,13 @@ void encoder_motor_stop(EncoderMotorObjectTypeDef *self)
 void encoder_motor_object_init(EncoderMotorObjectTypeDef *self)
 {
     self->counter = 0;
-    self->overflow_num = 0;
+    self->previous_timer_count = 0;
+    self->timer_count_initialized = 0;
     self->tps = 0;
     self->rps = 0;
     self->current_pulse = 0;
     self->applied_pulse = 0;
     self->control_enabled = 1;
-    self->ticks_overflow = 0;
     self->ticks_per_circle = 9999; /* Encoder counts per output-shaft revolution; set according to the actual motor */
     pid_controller_init(&self->pid_controller, 0, 0, 0);
 }

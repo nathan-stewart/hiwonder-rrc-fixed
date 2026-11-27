@@ -12,8 +12,8 @@ typedef struct EncoderMotorObject EncoderMotorObjectTypeDef;
 */
 struct EncoderMotorObject{
     int64_t counter;        /**< @brief Total count; 64 bits is assumed not to overflow */
-    int64_t overflow_num;   /**< @brief overflow count */
-    int32_t ticks_overflow; /**< @brief counter overflow value */
+    uint32_t previous_timer_count;
+    uint8_t timer_count_initialized;
     float tps;              /**< @brief ticks per second counter frequency */
     float rps;              /**< @brief revolutions per second output-shaft speed in revolutions per second */
     int current_pulse;      /**< @brief Current PWM output; sign selects direction */
@@ -36,7 +36,8 @@ void encoder_motor_object_init(EncoderMotorObjectTypeDef *self);
 
 /** * @brief Update encoder-motor speed measurement * @detials * @param self encoder-motor object * @param period Time since previous call, in seconds * @param counter current encoder count * @retval None.
 */
-void encoder_update(EncoderMotorObjectTypeDef *self, float period, int64_t new_counter);
+void encoder_update(EncoderMotorObjectTypeDef *self, float period,
+                    uint32_t timer_count, uint32_t timer_modulus);
 
 
 /** * @brief Encoder-motor speed-control task * @detials Encoder-motor speed PID task; must be called periodically to update PID control * @param self encoder-motor object * @param period Time since previous update (update period), in seconds * @retval None.

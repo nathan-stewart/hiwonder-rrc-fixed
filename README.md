@@ -1,2 +1,54 @@
 # RosRobotControllerM4
 
+## Motor watchdog and encoder telemetry
+
+The firmware motor communication watchdog is enabled by the first valid
+MOTOR_SINGLE or nonempty MOTOR_MULTI speed command. It expires after
+`MOTOR_WATCHDOG_TIMEOUT_MS` (500 ms by default) without another valid speed
+command, then applies the existing hard STOP to all four channels. STOP,
+motor-type selection, buzzer traffic, diagnostic queries, malformed commands,
+and other serial traffic do not refresh it. A new valid speed command rearms
+it. An explicit STOP disarms the timer once all four channels are stopped;
+it never extends the timeout deadline. Motors initialize hard-stopped after
+reset.
+
+Encoder telemetry uses MOTOR function `0x03`, report subcommand `0x88`, and is
+sent at 50 Hz by default (`MOTOR_ENCODER_TELEMETRY_RATE_HZ` in
+`Hiwonder/System/packet_handle.c`). The application UART remains 1,000,000 baud.
+
+| Payload offset | Width | Value |
+| --- | ---: | --- |
+| 0 | 1 byte | Subcommand `0x88` |
+| 1 | 8 bytes | Firmware uptime timestamp, unsigned microseconds, little-endian |
+| 9 | 4 bytes | Packet sequence, unsigned 32-bit, little-endian |
+| 13 | 4 x 8 bytes | Motor IDs 0, 1, 2, 3 cumulative signed encoder counts, little-endian two's-complement |
+| 45 | 4 x 4 bytes | Motor IDs 0, 1, 2, 3 measured output-shaft RPS, IEEE-754 binary32 little-endian |
+
+The payload is exactly 61 bytes. The normal frame CRC-8/MAXIM-DOW covers
+function, length, and payload. The 32-bit sequence wraps modulo 2^32. The
+64-bit timestamp advances in 10,000 microsecond steps from the 100 Hz TIM7
+control tick. Counts, timestamp, and sequence start at zero after firmware
+reset; the packet sequence is pre-incremented, so the first emitted sample has
+sequence 1 and timestamp 20,000 us. Encoder counts remain cumulative across
+motor STOP and direction reversals, but reset to zero on MCU reset.
+
+At 50 Hz, 66-byte frames use about 3.3 kB/s, approximately 3.3% of the
+1,000,000 baud 8N1 link's byte capacity.
+
+The separate watchdog query is MOTOR payload `[0x07]`; reply subcommand
+`0x87` contains flags (bit 0 armed, bit 1 most recent timeout), a little-endian
+uint16 timeout in milliseconds, and a little-endian uint32 cumulative timeout
+count. The counter saturates at `0xffffffff` and resets with the MCU. Neither
+the query nor periodic telemetry refreshes the watchdog.
+
+The quadrature timers use ARR=60,000, giving 60,001 counter states. Cumulative
+counts are updated from the signed shortest modulo delta between 100 Hz timer
+samples. This handles both wrap directions; it assumes fewer than half the
+timer range of encoder edges occur between adjacent samples.
+
+Run `make test` for native watchdog and encoder-delta tests, then `make` for
+the Cortex-M firmware image.
+
+Native logic tests can be run with `make test`; the firmware image is built
+with `make`.
+

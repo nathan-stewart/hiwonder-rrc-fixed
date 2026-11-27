@@ -2,9 +2,20 @@
 #include "tim.h"
 #include "lwmem_porting.h"
 #include "motors_param.h"
+#include "motor_watchdog.h"
 
 /* Global variables */
 EncoderMotorObjectTypeDef *motors[4];
+MotorWatchdogTypeDef motor_watchdog;
+
+void motor_watchdog_control_tick_from_isr(void)
+{
+    if(motor_watchdog_expire(&motor_watchdog, HAL_GetTick())) {
+        for(uint8_t i = 0; i < 4; ++i) {
+            encoder_motor_stop(motors[i]);
+        }
+    }
+}
 /* static void packet_handler(struct PacketRawFrame *frame); */
 
 static void motor1_set_pulse(EncoderMotorObjectTypeDef *self, int speed);
@@ -45,7 +56,6 @@ void motors_init(void)
     for(int i = 0; i < 4; ++i) {
         motors[i] = LWMEM_CCM_MALLOC(sizeof( EncoderMotorObjectTypeDef));
         encoder_motor_object_init(motors[i]);
-		motors[i]->ticks_overflow = 60000;
         motors[i]->ticks_per_circle = MOTOR_DEFAULT_TICKS_PER_CIRCLE;
         motors[i]->rps_limit = MOTOR_DEFAULT_RPS_LIMIT;
         motors[i]->pid_controller.set_point = 0.0f;
@@ -62,8 +72,6 @@ void motors_init(void)
 
     /* Encoder */
     __HAL_TIM_SET_COUNTER(&htim5, 0);
-    __HAL_TIM_CLEAR_IT(&htim5, TIM_IT_UPDATE);
-    __HAL_TIM_ENABLE_IT(&htim5, TIM_IT_UPDATE);
     __HAL_TIM_ENABLE(&htim5);
     HAL_TIM_Encoder_Start(&htim5, TIM_CHANNEL_ALL);
 
@@ -76,8 +84,6 @@ void motors_init(void)
 
     /* Encoder */
     __HAL_TIM_SET_COUNTER(&htim2, 0);
-    __HAL_TIM_CLEAR_IT(&htim2, TIM_IT_UPDATE);
-    __HAL_TIM_ENABLE_IT(&htim2, TIM_IT_UPDATE);
     __HAL_TIM_ENABLE(&htim2);
     HAL_TIM_Encoder_Start(&htim2, TIM_CHANNEL_ALL);
 
@@ -89,8 +95,6 @@ void motors_init(void)
 
     /* Encoder */
     __HAL_TIM_SET_COUNTER(&htim4, 0);
-    __HAL_TIM_CLEAR_IT(&htim4, TIM_IT_UPDATE);
-    __HAL_TIM_ENABLE_IT(&htim4, TIM_IT_UPDATE);
     __HAL_TIM_ENABLE(&htim4);
     HAL_TIM_Encoder_Start(&htim4, TIM_CHANNEL_ALL);
 
@@ -105,8 +109,6 @@ void motors_init(void)
 
     /* Encoder */
     __HAL_TIM_SET_COUNTER(&htim3, 0);
-    __HAL_TIM_CLEAR_IT(&htim3, TIM_IT_UPDATE);
-    __HAL_TIM_ENABLE_IT(&htim3, TIM_IT_UPDATE);
     __HAL_TIM_ENABLE(&htim3);
     HAL_TIM_Encoder_Start(&htim3, TIM_CHANNEL_ALL);
 
@@ -114,6 +116,7 @@ void motors_init(void)
     for(int i = 0; i < 4; ++i) {
         encoder_motor_stop(motors[i]);
     }
+    motor_watchdog_init(&motor_watchdog, HAL_GetTick());
 
     // Speed-measurement update timer
     __HAL_TIM_SET_COUNTER(&htim7, 0);

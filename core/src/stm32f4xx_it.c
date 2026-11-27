@@ -302,21 +302,7 @@ void DMA1_Stream6_IRQHandler(void)
   */
 void TIM2_IRQHandler(void)
 {
-  /* USER CODE BEGIN TIM2_IRQn 0 */
-    extern EncoderMotorObjectTypeDef *motors[4];
-    if(__HAL_TIM_GET_FLAG(&htim2, TIM_FLAG_UPDATE) != RESET) {
-        __HAL_TIM_CLEAR_FLAG(&htim2, TIM_FLAG_UPDATE);
-        if(__HAL_TIM_IS_TIM_COUNTING_DOWN(&htim2)) {
-            --motors[1]->overflow_num;
-        } else {
-            ++motors[1]->overflow_num;
-        }
-        //printf("motor2, counts:%d", motors[1]->overflow_num * 60000 + __HAL_TIM_GetCounter(&htim2));
-    }
-  /* USER CODE END TIM2_IRQn 0 */
-  /* USER CODE BEGIN TIM2_IRQn 1 */
-
-  /* USER CODE END TIM2_IRQn 1 */
+    __HAL_TIM_CLEAR_IT(&htim2, TIM_IT_UPDATE);
 }
 
 /**
@@ -324,22 +310,7 @@ void TIM2_IRQHandler(void)
   */
 void TIM3_IRQHandler(void)
 {
-  /* USER CODE BEGIN TIM3_IRQn 0 */
-    extern EncoderMotorObjectTypeDef *motors[4];
-
-    if(__HAL_TIM_GET_FLAG(&htim3, TIM_FLAG_UPDATE) != RESET) {
-        __HAL_TIM_CLEAR_FLAG(&htim3, TIM_FLAG_UPDATE);
-        if(__HAL_TIM_IS_TIM_COUNTING_DOWN(&htim3)) {
-            --motors[3]->overflow_num;
-        } else {
-            ++motors[3]->overflow_num;
-        }
-        //printf("motor4, counts:%d", motors[3]->overflow_num * 60000 + __HAL_TIM_GetCounter(&htim3));
-    }
-  /* USER CODE END TIM3_IRQn 0 */
-  /* USER CODE BEGIN TIM3_IRQn 1 */
-
-  /* USER CODE END TIM3_IRQn 1 */
+    __HAL_TIM_CLEAR_IT(&htim3, TIM_IT_UPDATE);
 }
 
 /**
@@ -347,21 +318,7 @@ void TIM3_IRQHandler(void)
   */
 void TIM4_IRQHandler(void)
 {
-  /* USER CODE BEGIN TIM4_IRQn 0 */
-    extern EncoderMotorObjectTypeDef *motors[4];
-    if(__HAL_TIM_GET_FLAG(&htim4, TIM_FLAG_UPDATE) != RESET) {
-        __HAL_TIM_CLEAR_FLAG(&htim4, TIM_FLAG_UPDATE);
-        if(__HAL_TIM_IS_TIM_COUNTING_DOWN(&htim4)) {
-            --motors[2]->overflow_num;
-        } else {
-            ++motors[2]->overflow_num;
-        }
-        //printf("motor3, counts:%d", motors[2]->overflow_num * 60000 + __HAL_TIM_GetCounter(&htim4));
-    }
-  /* USER CODE END TIM4_IRQn 0 */
-  /* USER CODE BEGIN TIM4_IRQn 1 */
-
-  /* USER CODE END TIM4_IRQn 1 */
+    __HAL_TIM_CLEAR_IT(&htim4, TIM_IT_UPDATE);
 }
 
 /**
@@ -498,20 +455,7 @@ void DMA1_Stream7_IRQHandler(void)
   */
 void TIM5_IRQHandler(void)
 {
-  /* USER CODE BEGIN TIM5_IRQn 0 */
-    extern EncoderMotorObjectTypeDef *motors[4];
-    if(__HAL_TIM_GET_FLAG(&htim5, TIM_FLAG_UPDATE) != RESET) {
-        __HAL_TIM_CLEAR_FLAG(&htim5, TIM_FLAG_UPDATE);
-        if(__HAL_TIM_IS_TIM_COUNTING_DOWN(&htim5)) {
-            --motors[0]->overflow_num;
-        } else {
-            ++motors[0]->overflow_num;
-        }
-        //printf("motor1, counts:%d", motors[0]->overflow_num * 60000 + __HAL_TIM_GetCounter(&htim5));
-    }
-  /* USER CODE END TIM5_IRQn 0 */
-  /* USER CODE BEGIN TIM5_IRQn 1 */
-  /* USER CODE END TIM5_IRQn 1 */
+    __HAL_TIM_CLEAR_IT(&htim5, TIM_IT_UPDATE);
 }
 
 /**
@@ -537,10 +481,12 @@ void TIM7_IRQHandler(void)
     extern EncoderMotorObjectTypeDef *motors[4];
     if(__HAL_TIM_GET_FLAG(&htim7, TIM_FLAG_UPDATE) != RESET) {
         __HAL_TIM_CLEAR_FLAG(&htim7, TIM_FLAG_UPDATE);
-        encoder_update(motors[0], 0.01, __HAL_TIM_GET_COUNTER(&htim5));
-        encoder_update(motors[1], 0.01, __HAL_TIM_GET_COUNTER(&htim2));
-        encoder_update(motors[2], 0.01, __HAL_TIM_GET_COUNTER(&htim4));
-        encoder_update(motors[3], 0.01, __HAL_TIM_GET_COUNTER(&htim3));
+        extern void motor_watchdog_control_tick_from_isr(void);
+        motor_watchdog_control_tick_from_isr();
+        encoder_update(motors[0], 0.01f, __HAL_TIM_GET_COUNTER(&htim5), htim5.Instance->ARR + 1u);
+        encoder_update(motors[1], 0.01f, __HAL_TIM_GET_COUNTER(&htim2), htim2.Instance->ARR + 1u);
+        encoder_update(motors[2], 0.01f, __HAL_TIM_GET_COUNTER(&htim4), htim4.Instance->ARR + 1u);
+        encoder_update(motors[3], 0.01f, __HAL_TIM_GET_COUNTER(&htim3), htim3.Instance->ARR + 1u);
         for(int i = 0; i < 4; ++i) {
             encoder_motor_control(motors[i], 0.01);
         }

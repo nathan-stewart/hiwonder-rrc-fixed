@@ -6,9 +6,24 @@
 #include "packet_reports.h"
 #include "motors_param.h"
 #include <math.h>
+#include <string.h>
 
 #define MOTOR_DIAGNOSTIC_QUERY 6u
 #define MOTOR_DIAGNOSTIC_REPLY 0x86u
+#define MOTOR_WATCHDOG_QUERY 7u
+#define MOTOR_WATCHDOG_REPLY 0x87u
+#define MOTOR_ENCODER_TELEMETRY 0x88u
+
+#define MOTOR_CONTROL_PERIOD_US 10000u
+#ifndef MOTOR_ENCODER_TELEMETRY_RATE_HZ
+#define MOTOR_ENCODER_TELEMETRY_RATE_HZ 50u
+#endif
+#if MOTOR_ENCODER_TELEMETRY_RATE_HZ == 0u || \
+    (100u % MOTOR_ENCODER_TELEMETRY_RATE_HZ) != 0u
+#error "Encoder telemetry rate must evenly divide the 100 Hz motor control rate"
+#endif
+#define MOTOR_TELEMETRY_DIVISOR (100u / MOTOR_ENCODER_TELEMETRY_RATE_HZ)
+#define MOTOR_TELEMETRY_TX_QUEUE_LIMIT 4u
 
 typedef struct {
     volatile uint32_t sequence;
@@ -30,6 +45,24 @@ static volatile MotorDiagnosticSnapshot motor_diagnostic_snapshot[4];
 static volatile uint32_t motor_callback_entries;
 static volatile uint32_t motor_single_accepted[4];
 static volatile uint32_t motor_tim7_ticks;
+
+typedef struct {
+    volatile uint8_t valid;
+    volatile uint32_t packet_sequence;
+    volatile uint64_t timestamp_us;
+    volatile int64_t encoder_counts[4];
+    volatile float measured_rps[4];
+} MotorEncoderTelemetrySnapshot;
+
+static volatile MotorEncoderTelemetrySnapshot motor_encoder_telemetry;
+static uint64_t motor_sample_timestamp_us;
+static uint32_t motor_telemetry_packet_sequence;
+
+static const osThreadAttr_t motor_telemetry_task_attributes = {
+    .name = "motor_telemetry",
+    .stack_size = 384u * 4u,
+    .priority = osPriorityBelowNormal,
+};
 
 #pragma pack(1)
 typedef struct {
@@ -404,6 +437,28 @@ static int motor_id_valid(uint8_t motor_id)
     return motor_id < 4 && motors[motor_id] != NULL;
 }
 
+static uint32_t motor_state_lock(void)
+{
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    return primask;
+}
+
+static void motor_state_unlock(uint32_t primask)
+{
+    __set_PRIMASK(primask);
+}
+
+static void motor_watchdog_disarm_if_all_stopped(void)
+{
+    for(uint8_t i = 0; i < 4; ++i) {
+        if(motors[i] != NULL && motors[i]->control_enabled) {
+            return;
+        }
+    }
+    motor_watchdog_disarm(&motor_watchdog);
+}
+
 static void packet_motor_handle(struct PacketRawFrame *frame)
 {
     ++motor_callback_entries;
@@ -420,14 +475,17 @@ static void packet_motor_handle(struct PacketRawFrame *frame)
             if(!motor_id_valid(cmd->motor_id) || !isfinite(cmd->speed)) {
                 return;
             }
+            uint32_t primask = motor_state_lock();
             encoder_motor_set_speed(motors[cmd->motor_id], cmd->speed);
             ++motor_single_accepted[cmd->motor_id];
+            motor_watchdog_refresh(&motor_watchdog, HAL_GetTick());
+            motor_state_unlock(primask);
             break;
         }
 
         case 1: { /* Multi-motor speed control: cmd, count, (id, float rps)... */
             MotorMutilCtrlCommandTypeDef *cmd = (MotorMutilCtrlCommandTypeDef *)frame->data_and_checksum;
-            if(cmd->motor_num > 4 || frame->data_length != (uint8_t)(2 + cmd->motor_num * 5)) {
+            if(cmd->motor_num == 0 || cmd->motor_num > 4 || frame->data_length != (uint8_t)(2 + cmd->motor_num * 5)) {
                 return;
             }
             /* Validate the entire command first so a malformed element cannot be discovered after some motors have already been updated. */
@@ -436,9 +494,12 @@ static void packet_motor_handle(struct PacketRawFrame *frame)
                     return;
                 }
             }
+            uint32_t primask = motor_state_lock();
             for(uint8_t i = 0; i < cmd->motor_num; ++i) {
                 encoder_motor_set_speed(motors[cmd->element[i].motor_id], cmd->element[i].speed);
             }
+            motor_watchdog_refresh(&motor_watchdog, HAL_GetTick());
+            motor_state_unlock(primask);
             break;
         }
 
@@ -450,7 +511,10 @@ static void packet_motor_handle(struct PacketRawFrame *frame)
             if(!motor_id_valid(cmd->motor_id)) {
                 return;
             }
+            uint32_t primask = motor_state_lock();
             encoder_motor_stop(motors[cmd->motor_id]);
+            motor_watchdog_disarm_if_all_stopped();
+            motor_state_unlock(primask);
             break;
         }
 
@@ -459,11 +523,14 @@ static void packet_motor_handle(struct PacketRawFrame *frame)
                 return;
             }
             MotorMultiStopCommandTypeDef *cmd = (MotorMultiStopCommandTypeDef *)frame->data_and_checksum;
+            uint32_t primask = motor_state_lock();
             for(uint8_t i = 0; i < 4; ++i) {
                 if((cmd->motor_mask & (0x01u << i)) && motors[i] != NULL) {
                     encoder_motor_stop(motors[i]);
                 }
             }
+            motor_watchdog_disarm_if_all_stopped();
+            motor_state_unlock(primask);
             break;
         }
 
@@ -475,11 +542,13 @@ static void packet_motor_handle(struct PacketRawFrame *frame)
             if(cmd->type > MOTOR_TYPE_JGB528) {
                 return;
             }
+            uint32_t primask = motor_state_lock();
             for(uint8_t i = 0; i < 4; ++i) {
                 if(motors[i] != NULL) {
                     set_motor_type(motors[i], (MotorTypeEnum)cmd->type);
                 }
             }
+            motor_state_unlock(primask);
             break;
         }
 
@@ -522,6 +591,23 @@ static void packet_motor_handle(struct PacketRawFrame *frame)
             break;
         }
 
+        case MOTOR_WATCHDOG_QUERY: {
+            if(frame->data_length != 1) {
+                return;
+            }
+            PacketReportMotorWatchdogTypeDef report = {0};
+            uint32_t primask = motor_state_lock();
+            report.command = MOTOR_WATCHDOG_REPLY;
+            report.flags = (motor_watchdog.armed ? 0x01u : 0u) |
+                           (motor_watchdog.timed_out ? 0x02u : 0u);
+            report.timeout_ms = MOTOR_WATCHDOG_TIMEOUT_MS;
+            report.timeout_count = motor_watchdog.timeout_count;
+            motor_state_unlock(primask);
+            packet_transmit(&packet_controller, PACKET_FUNC_MOTOR,
+                            &report, sizeof(report));
+            break;
+        }
+
         default:
             break;
     }
@@ -530,6 +616,7 @@ static void packet_motor_handle(struct PacketRawFrame *frame)
 void motor_diagnostics_capture_from_isr(void)
 {
     ++motor_tim7_ticks;
+    motor_sample_timestamp_us += MOTOR_CONTROL_PERIOD_US;
     for(uint8_t i = 0; i < 4; ++i) {
         EncoderMotorObjectTypeDef *motor = motors[i];
         volatile MotorDiagnosticSnapshot *snapshot = &motor_diagnostic_snapshot[i];
@@ -548,6 +635,96 @@ void motor_diagnostics_capture_from_isr(void)
         snapshot->tim1_cr1 = (uint16_t)TIM1->CR1;
         ++snapshot->sequence;
     }
+
+    if((motor_tim7_ticks % MOTOR_TELEMETRY_DIVISOR) == 0u) {
+        ++motor_telemetry_packet_sequence;
+        motor_encoder_telemetry.valid = 1;
+        motor_encoder_telemetry.timestamp_us = motor_sample_timestamp_us;
+        motor_encoder_telemetry.packet_sequence = motor_telemetry_packet_sequence;
+        for(uint8_t i = 0; i < 4; ++i) {
+            motor_encoder_telemetry.encoder_counts[i] = motors[i]->counter;
+            motor_encoder_telemetry.measured_rps[i] = motors[i]->rps;
+        }
+    }
+}
+
+static void write_u32_le(uint8_t *destination, uint32_t value)
+{
+    for(uint8_t i = 0; i < 4; ++i) {
+        destination[i] = (uint8_t)(value >> (8u * i));
+    }
+}
+
+static void write_u64_le(uint8_t *destination, uint64_t value)
+{
+    for(uint8_t i = 0; i < 8; ++i) {
+        destination[i] = (uint8_t)(value >> (8u * i));
+    }
+}
+
+static void motor_encoder_telemetry_task_entry(void *argument)
+{
+    extern osMessageQueueId_t packet_tx_queueHandle;
+    uint32_t last_sent_sequence = 0;
+    uint8_t have_sent_sequence = 0;
+
+    for(;;) {
+        uint64_t timestamp_us;
+        uint32_t packet_sequence;
+        uint8_t snapshot_valid;
+        int64_t counts[4];
+        float speeds_rps[4];
+        uint32_t primask;
+
+        osDelay(1000u / MOTOR_ENCODER_TELEMETRY_RATE_HZ);
+
+        primask = motor_state_lock();
+        snapshot_valid = motor_encoder_telemetry.valid;
+        timestamp_us = motor_encoder_telemetry.timestamp_us;
+        packet_sequence = motor_encoder_telemetry.packet_sequence;
+        for(uint8_t i = 0; i < 4; ++i) {
+            counts[i] = motor_encoder_telemetry.encoder_counts[i];
+            speeds_rps[i] = motor_encoder_telemetry.measured_rps[i];
+        }
+        motor_state_unlock(primask);
+
+        if(!snapshot_valid ||
+           (have_sent_sequence && packet_sequence == last_sent_sequence)) {
+            continue;
+        }
+
+        /* Drop this sample when TX is backed up; the next loop sends only the
+         * newest snapshot. This keeps telemetry from accumulating stale data. */
+        if(osMessageQueueGetCount(packet_tx_queueHandle) >=
+           MOTOR_TELEMETRY_TX_QUEUE_LIMIT) {
+            last_sent_sequence = packet_sequence;
+            have_sent_sequence = 1;
+            continue;
+        }
+
+        uint8_t payload[61];
+        size_t offset = 0;
+        payload[offset++] = MOTOR_ENCODER_TELEMETRY;
+        write_u64_le(&payload[offset], timestamp_us);
+        offset += 8;
+        write_u32_le(&payload[offset], packet_sequence);
+        offset += 4;
+        for(uint8_t i = 0; i < 4; ++i) {
+            write_u64_le(&payload[offset], (uint64_t)counts[i]);
+            offset += 8;
+        }
+        for(uint8_t i = 0; i < 4; ++i) {
+            uint32_t float_bits;
+            memcpy(&float_bits, &speeds_rps[i], sizeof(float_bits));
+            write_u32_le(&payload[offset], float_bits);
+            offset += 4;
+        }
+
+        (void)packet_transmit(&packet_controller, PACKET_FUNC_MOTOR,
+                              payload, offset);
+        last_sent_sequence = packet_sequence;
+        have_sent_sequence = 1;
+    }
 }
 
 
@@ -562,5 +739,7 @@ void packet_handle_init(void)
 #if ENABLE_OLED
 	packet_register_callback(&packet_controller, PACKET_FUNC_OLED, packet_oled_handle);
 #endif
+    (void)osThreadNew(motor_encoder_telemetry_task_entry, NULL,
+                      &motor_telemetry_task_attributes);
 }
 
