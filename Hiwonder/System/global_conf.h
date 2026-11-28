@@ -22,7 +22,9 @@
 #define BUZZER_TASK_PERIOD  30u /* Buzzer state refresh interval */
 #define BUTTON_TASK_PERIOD  30u /* On-board button scan interval */
 #define BATTERY_TASK_PERIOD 50u /* Battery measurement interval */
-#define BATTERY_REPORT_INTERVAL_MS 10000u /* Battery telemetry report interval */
+#ifndef BATTERY_REPORT_INTERVAL_MS
+#define BATTERY_REPORT_INTERVAL_MS 500u /* Battery telemetry report interval (2 Hz) */
+#endif
 
 #endif
 

@@ -66,7 +66,8 @@ The original source configures TIM3 as motor 4's encoder timer but calls
 Keep the chassis supported/off the ground.
 
 1. Flash the new firmware and cold boot.
-2. Confirm normal ~50 Hz IMU and ~1 Hz supply telemetry.
+2. Confirm normal ~50 Hz IMU and ~2 Hz supply telemetry (the previous battery
+   interval was 10 seconds; the compile-time interval is now 500 ms).
 3. Press RST normally. Confirm the same telemetry and K1/K2 chirps return
    without power-cycling.
 4. Send motor type JGB37 if desired (`MOTOR 0x05`, type `0x01`).
