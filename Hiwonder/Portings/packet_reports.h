@@ -75,7 +75,6 @@ typedef struct {
     uint8_t command;
     uint8_t motor_id;
     uint8_t control_enabled;
-    uint8_t pd3_high;
     uint32_t motor_callback_entries;
     uint32_t single_commands_accepted;
     uint32_t tim7_ticks;

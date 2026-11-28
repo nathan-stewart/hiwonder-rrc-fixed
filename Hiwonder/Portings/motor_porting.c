@@ -7,7 +7,41 @@
 /* Global variables */
 EncoderMotorObjectTypeDef *motors[4];
 MotorWatchdogTypeDef motor_watchdog;
+static volatile uint8_t battery_shutdown_latched;
+static volatile uint8_t motor_shutdown_reason;
 static uint16_t configured_encoder_divisor = MOTOR_DEFAULT_ENCODER_DIVISOR;
+
+void motor_latch_shutdown(uint8_t reason)
+{
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    if(!battery_shutdown_latched) {
+        battery_shutdown_latched = 1u;
+        motor_shutdown_reason = reason;
+    }
+    for(uint8_t i = 0; i < 4; ++i) {
+        if(motors[i] != NULL) {
+            encoder_motor_stop(motors[i]);
+        }
+    }
+    motor_watchdog_disarm(&motor_watchdog);
+    __set_PRIMASK(primask);
+}
+
+void motor_latch_battery_shutdown(void)
+{
+    motor_latch_shutdown(2u);
+}
+
+uint8_t motor_battery_shutdown_is_latched(void)
+{
+    return battery_shutdown_latched;
+}
+
+uint8_t motor_shutdown_get_reason(void)
+{
+    return motor_shutdown_reason;
+}
 
 void motor_watchdog_control_tick_from_isr(void)
 {

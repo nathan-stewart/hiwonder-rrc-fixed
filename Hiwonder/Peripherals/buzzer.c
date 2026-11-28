@@ -1,8 +1,66 @@
 /** * @file buzzer.c * @author Lu Yongping (Lucas@hiwonder.com) * @brief Hardware- and OS-independent buzzer control * @version 0.1 * @date 2023-05-18 * * @copyright Copyright (c) 2023 * */
 #include "buzzer.h"
 
+#define DISTRESS_FREQUENCY_HZ 2500u
+#define DISTRESS_CALL_DURATION_MS 2360u
+
+static uint32_t distress_interval_ms(uint64_t elapsed_ms)
+{
+    if(elapsed_ms < 60000u) return 30000u;
+    if(elapsed_ms < 180000u) return 20000u;
+    if(elapsed_ms < 300000u) return 15000u;
+    return 10000u;
+}
+
+void buzzer_distress_activate(BuzzerObjectTypeDef *self)
+{
+    if(self == 0 || self->distress_active) return;
+    self->distress_active = 1u;
+    self->distress_elapsed_ms = 0u;
+    self->distress_call_start_ms = 0u;
+    self->distress_next_call_ms = 30000u;
+    self->distress_call_started = 1u;
+    self->distress_phase = 1u;
+    self->set_pwm(self, DISTRESS_FREQUENCY_HZ);
+}
+
+uint8_t buzzer_distress_is_active(const BuzzerObjectTypeDef *self)
+{
+    return self != 0 && self->distress_active;
+}
+
+static void buzzer_distress_tick(BuzzerObjectTypeDef *self, uint32_t period)
+{
+    self->distress_elapsed_ms += period;
+    if(!self->distress_call_started) {
+        if(self->distress_elapsed_ms < self->distress_next_call_ms) return;
+        self->set_pwm(self, DISTRESS_FREQUENCY_HZ);
+        self->distress_call_started = 1u;
+        self->distress_call_start_ms = self->distress_elapsed_ms;
+        self->distress_phase = 1u;
+    }
+    uint64_t call_ms = self->distress_elapsed_ms - self->distress_call_start_ms;
+    if(call_ms >= DISTRESS_CALL_DURATION_MS) {
+        self->set_pwm(self, 0u);
+        self->distress_call_started = 0u;
+        self->distress_next_call_ms = self->distress_call_start_ms +
+            distress_interval_ms(self->distress_call_start_ms);
+        return;
+    }
+    uint8_t phase = call_ms < 60u || (call_ms >= 120u && call_ms < 180u) ||
+                    (call_ms >= 240u && call_ms < 300u) || call_ms >= 360u;
+    if(phase != self->distress_phase) {
+        self->set_pwm(self, phase ? DISTRESS_FREQUENCY_HZ : 0u);
+        self->distress_phase = phase;
+    }
+}
+
 void buzzer_task_handler(BuzzerObjectTypeDef *self, uint32_t period)
 {
+    if(self->distress_active) {
+        buzzer_distress_tick(self, period);
+        return;
+    }
     /* Try to dequeue new control data; on success, reset the state machine and start a new control cycle */
     if(self->get_ctrl_block(self, &self->ctrl_structure) == 0) {
         self->stage = BUZZER_STAGE_START_NEW_CYCLE;
@@ -93,5 +151,11 @@ int buzzer_didi(BuzzerObjectTypeDef *self, uint32_t freq, uint32_t ticks_on, uin
 void buzzer_object_init(BuzzerObjectTypeDef *self)
 {
     self->stage = BUZZER_STAGE_IDLE;
+    self->distress_active = 0u;
+    self->distress_elapsed_ms = 0u;
+    self->distress_call_start_ms = 0u;
+    self->distress_next_call_ms = 0u;
+    self->distress_call_started = 0u;
+    self->distress_phase = 0u;
 }
 

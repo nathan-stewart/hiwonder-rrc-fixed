@@ -23,6 +23,7 @@
 #include "display_st7735.h"
 #include "encoder_motor.h"
 #include "motor_watchdog.h"
+#include "battery_shutdown.h"
 #include "pid.h"
 #include "log.h"
 #include "pwm_servo.h"
@@ -55,6 +56,15 @@ typedef struct{
 
 void set_chassis_type(uint8_t chassis_type);
 void motor_watchdog_control_tick_from_isr(void);
+void motor_latch_battery_shutdown(void);
+void motor_latch_shutdown(uint8_t reason);
+uint8_t motor_battery_shutdown_is_latched(void);
+uint8_t motor_shutdown_get_reason(void);
+uint8_t battery_motor_commands_allowed(void);
+void battery_shutdown_initialize(void);
+uint16_t battery_shutdown_threshold_get(void);
+uint8_t battery_shutdown_threshold_set(uint16_t threshold_mv);
+void packet_send_shutdown_status(void);
 
 
 #endif

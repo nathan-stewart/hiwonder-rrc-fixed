@@ -48,6 +48,7 @@ void app_task_entry(void *argument)
     extern osMessageQueueId_t bluetooth_tx_queueHandle;
 
     motors_init();
+    battery_shutdown_initialize();
     pwm_servos_init();
 	serial_servo_init();
     leds_init();
@@ -81,6 +82,9 @@ void app_task_entry(void *argument)
     button_register_callback(buttons[0], button_event_callback);
     button_register_callback(buttons[1], button_event_callback);
 
+    /* Register command handlers before low-battery monitoring can report UVLO. */
+    packet_handle_init();
+
 #ifndef SCHEDULER_BLINK_PROBE
     osTimerStart(led_timerHandle, LED_TASK_PERIOD);
     osTimerStart(buzzer_timerHandle, BUZZER_TASK_PERIOD);
@@ -91,7 +95,6 @@ void app_task_entry(void *argument)
     osStatus_t button_status = osTimerStart(button_timerHandle, BUTTON_TASK_PERIOD);
     osStatus_t battery_status = osTimerStart(battery_check_timerHandle, BATTERY_TASK_PERIOD);
 #endif
-    packet_handle_init();
 #ifdef SCHEDULER_BLINK_PROBE
     extern volatile uint32_t scheduler_probe_app_ready;
     /* The heartbeat also requires successful app initialization and timer starts. */

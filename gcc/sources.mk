@@ -248,6 +248,7 @@ C_SOURCES := \
   Hiwonder/Peripherals/encoder_motor.c \
   Hiwonder/Peripherals/encoder_count.c \
   Hiwonder/Peripherals/motor_watchdog.c \
+  Hiwonder/Peripherals/battery_shutdown.c \
   Hiwonder/Misc/checksum.c \
   Hiwonder/Misc/log.c \
   Hiwonder/Misc/packet.c \

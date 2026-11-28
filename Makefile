@@ -114,6 +114,14 @@ test:
 	  tests/test_motor_watchdog.c Hiwonder/Peripherals/motor_watchdog.c \
 	  -o /tmp/rrc_fixed_tests/test_motor_watchdog
 	/tmp/rrc_fixed_tests/test_motor_watchdog
+	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -I Hiwonder/Peripherals \
+	  tests/test_buzzer_distress.c Hiwonder/Peripherals/buzzer.c \
+	  -o /tmp/rrc_fixed_tests/test_buzzer_distress
+	/tmp/rrc_fixed_tests/test_buzzer_distress
+	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -I Hiwonder/Peripherals \
+	  tests/test_battery_shutdown.c Hiwonder/Peripherals/battery_shutdown.c \
+	  -o /tmp/rrc_fixed_tests/test_battery_shutdown
+	/tmp/rrc_fixed_tests/test_battery_shutdown
 
 clean:
 	rm -rf $(BUILD_DIR)

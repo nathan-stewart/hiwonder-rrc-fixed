@@ -1,5 +1,20 @@
 # RosRobotControllerM4
 
+## Stereo and concurrent sensor bring-up
+
+Initial stereo display is complete. Both camera views run alongside the
+telemetry sources, with visible horizontal parallax in the foreground storage
+containers confirming that the views are distinct. Video received at 11 FPS
+against a requested 15 FPS, which is adequate for initial operation. Capture
+rate and transport rate should be measured separately in a later performance
+pass.
+
+During the same run, lidar produced fresh scans with 631 valid returns; IMU
+orientation, angular velocity, and magnetic field data arrived; and RRC
+battery and encoder telemetry continued concurrently with video. The host
+setup is missing the `python3-gst-1.0` dependency required by the GStreamer
+video path; install it as part of host environment setup.
+
 ## Motor watchdog and encoder telemetry
 
 The firmware motor communication watchdog is enabled by the first valid
@@ -34,6 +49,40 @@ motor STOP and direction reversals, but reset to zero on MCU reset.
 
 At 50 Hz, 66-byte frames use about 3.3 kB/s, approximately 3.3% of the
 1,000,000 baud 8N1 link's byte capacity.
+
+## Terminal motor shutdown and locator
+
+MOTOR subcommand `0x0A` is the terminal shutdown/status interface. Host
+requests use payload `[0x0A, 0x01]`; status queries use `[0x0A]`. The
+`0x8A` reply is `[subcommand, latched, reason, uvlo_mV_lo, uvlo_mV_hi]`,
+where reason `1` is host-requested and `2` is firmware undervoltage. Repeated
+requests are acknowledged and do not restart the locator. A latched shutdown
+hard-stops all channels, clears their targets/PID state, disarms the motor
+watchdog, and rejects later speed commands until reset or power loss.
+Battery, encoder, and serial telemetry continue while the MCU remains powered.
+
+MOTOR subcommand `0x09` reads the firmware undervoltage threshold with payload
+`[0x09]` or configures it with `[0x09, mV_lo, mV_hi]`. Replies use subcommand
+`0x89` and include acceptance plus the active threshold. Firmware starts at
+10,500 mV and accepts only 10,000–11,000 mV; the value is volatile and resets
+to the conservative default on MCU reset. The firmware monitor uses the
+filtered total pack voltage and latches immediately at or below this limit.
+Host operational thresholds remain separate and do not require a firmware
+rebuild.
+
+Shutdown and firmware undervoltage activate the same nonblocking 2500 Hz
+locator. Each call has three 60 ms pulses separated by 60 ms, then a 2000 ms
+sustained tone (2360 ms nominal). The existing 30 ms buzzer task quantizes
+edges to its update period. Calls start at 30-second intervals for the first
+minute, 20 seconds from one to three minutes, 15 seconds from three to five
+minutes, then 10 seconds indefinitely. Distress mode overrides ordinary
+buzzer commands until hardware reset or power loss.
+
+The board exposes no firmware-controlled Pi supply enable in the RRC Lite V1.0
+schematic or current GPIO definitions. The RRC alarm therefore continues after
+Linux halts, and the pack continues to power the robot electronics. Physically
+disconnect the battery after retrieving the robot; USB disconnect or Linux
+poweroff does not disconnect the battery.
 
 The separate watchdog query is MOTOR payload `[0x07]`; reply subcommand
 `0x87` contains flags (bit 0 armed, bit 1 most recent timeout), a little-endian

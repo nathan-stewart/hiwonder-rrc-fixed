@@ -12,6 +12,7 @@
 
 //#define BATTERY_LOW_ALARM_THRESHOLD 6300 /* Low-voltage alarm threshold, in millivolts */
 #define BATTERY_LOW_ALARM_THRESHOLD 9600
+#define BATTERY_SHUTDOWN_THRESHOLD_MV 10500u /* 3.5 V/cell for a 3S LiPo */
 
 
 #define KEY1_PUSHED_LEVEL 0

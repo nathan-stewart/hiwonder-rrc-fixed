@@ -13,6 +13,11 @@
 #define MOTOR_WATCHDOG_QUERY 7u
 #define MOTOR_WATCHDOG_REPLY 0x87u
 #define MOTOR_SET_ENCODER_DIVISOR 8u
+#define MOTOR_SET_UVLO_THRESHOLD 9u
+#define MOTOR_REQUEST_SHUTDOWN 10u
+#define MOTOR_SHUTDOWN_STATUS 0x8Au
+#define MOTOR_UVLO_THRESHOLD_STATUS 0x89u
+#define MOTOR_SHUTDOWN_REASON_HOST 1u
 #define MOTOR_ENCODER_TELEMETRY 0x88u
 
 #define MOTOR_CONTROL_PERIOD_US 10000u
@@ -30,7 +35,6 @@ typedef struct {
     volatile uint32_t sequence;
     volatile uint32_t tim7_ticks;
     volatile uint8_t control_enabled;
-    volatile uint8_t pd3_high;
     volatile float measured_rps;
     volatile float pid_output;
     volatile int16_t current_pwm;
@@ -58,6 +62,19 @@ typedef struct {
 static volatile MotorEncoderTelemetrySnapshot motor_encoder_telemetry;
 static uint64_t motor_sample_timestamp_us;
 static uint32_t motor_telemetry_packet_sequence;
+
+void packet_send_shutdown_status(void)
+{
+    uint8_t report[5] = {
+        MOTOR_SHUTDOWN_STATUS,
+        motor_battery_shutdown_is_latched(),
+        motor_shutdown_get_reason(), 0u, 0u
+    };
+    uint16_t threshold = battery_shutdown_threshold_get();
+    report[3] = (uint8_t)threshold;
+    report[4] = (uint8_t)(threshold >> 8);
+    packet_transmit(&packet_controller, PACKET_FUNC_MOTOR, report, sizeof(report));
+}
 
 static const osThreadAttr_t motor_telemetry_task_attributes = {
     .name = "motor_telemetry",
@@ -217,6 +234,8 @@ static void packet_led_handle(struct PacketRawFrame *frame)
 */
 static void packet_buzzer_handle(struct PacketRawFrame *frame)
 {
+    if(buzzer_distress_is_active(buzzers[0])) return;
+    if(frame->data_length != sizeof(BuzzerCommandTypeDef)) return;
     BuzzerCommandTypeDef *cmd = (BuzzerCommandTypeDef*)frame->data_and_checksum;
     buzzer_didi(buzzers[0], cmd->freq, cmd->on_time, cmd->off_time, cmd->repeat);
 }
@@ -477,6 +496,10 @@ static void packet_motor_handle(struct PacketRawFrame *frame)
                 return;
             }
             uint32_t primask = motor_state_lock();
+            if(!battery_motor_commands_allowed()) {
+                motor_state_unlock(primask);
+                return;
+            }
             encoder_motor_set_speed(motors[cmd->motor_id], cmd->speed);
             ++motor_single_accepted[cmd->motor_id];
             motor_watchdog_refresh(&motor_watchdog, HAL_GetTick());
@@ -496,6 +519,10 @@ static void packet_motor_handle(struct PacketRawFrame *frame)
                 }
             }
             uint32_t primask = motor_state_lock();
+            if(!battery_motor_commands_allowed()) {
+                motor_state_unlock(primask);
+                return;
+            }
             for(uint8_t i = 0; i < cmd->motor_num; ++i) {
                 encoder_motor_set_speed(motors[cmd->element[i].motor_id], cmd->element[i].speed);
             }
@@ -568,6 +595,34 @@ static void packet_motor_handle(struct PacketRawFrame *frame)
             break;
         }
 
+        case MOTOR_SET_UVLO_THRESHOLD: {
+            if(frame->data_length != 1u && frame->data_length != 3u) return;
+            uint8_t accepted = 1u;
+            if(frame->data_length == 3u) {
+                uint16_t threshold = (uint16_t)frame->data_and_checksum[1] |
+                    (uint16_t)((uint16_t)frame->data_and_checksum[2] << 8);
+                accepted = battery_shutdown_threshold_set(threshold);
+            }
+            uint8_t report[4] = { MOTOR_UVLO_THRESHOLD_STATUS, accepted, 0u, 0u };
+            uint16_t threshold = battery_shutdown_threshold_get();
+            report[2] = (uint8_t)threshold;
+            report[3] = (uint8_t)(threshold >> 8);
+            packet_transmit(&packet_controller, PACKET_FUNC_MOTOR, report, sizeof(report));
+            break;
+        }
+
+        case MOTOR_REQUEST_SHUTDOWN: {
+            if(frame->data_length != 1u && frame->data_length != 2u) return;
+            if(frame->data_length == 2u &&
+               frame->data_and_checksum[1] != MOTOR_SHUTDOWN_REASON_HOST) return;
+            if(frame->data_length == 2u) {
+                motor_latch_shutdown(MOTOR_SHUTDOWN_REASON_HOST);
+                buzzer_distress_activate(buzzers[0]);
+            }
+            packet_send_shutdown_status();
+            break;
+        }
+
         case MOTOR_DIAGNOSTIC_QUERY: {
             if(frame->data_length != 2 || frame->data_and_checksum[1] >= 4) {
                 return;
@@ -585,7 +640,6 @@ static void packet_motor_handle(struct PacketRawFrame *frame)
                 report.command = MOTOR_DIAGNOSTIC_REPLY;
                 report.motor_id = motor_id;
                 report.control_enabled = snapshot->control_enabled;
-                report.pd3_high = snapshot->pd3_high;
                 report.motor_callback_entries = motor_callback_entries;
                 report.single_commands_accepted = motor_single_accepted[motor_id];
                 report.tim7_ticks = snapshot->tim7_ticks;
@@ -639,7 +693,6 @@ void motor_diagnostics_capture_from_isr(void)
         ++snapshot->sequence;
         snapshot->tim7_ticks = motor_tim7_ticks;
         snapshot->control_enabled = motor->control_enabled;
-        snapshot->pd3_high = HAL_GPIO_ReadPin(GPIOD, GPIO_PIN_3) == GPIO_PIN_SET;
         snapshot->measured_rps = motor->rps;
         snapshot->pid_output = motor->pid_controller.output;
         snapshot->current_pwm = (int16_t)motor->current_pulse;
