@@ -64,6 +64,9 @@ extern HCD_HandleTypeDef hhcd_USB_OTG_HS;
 extern DMA_HandleTypeDef hdma_i2c2_rx;
 extern DMA_HandleTypeDef hdma_i2c2_tx;
 extern DMA_HandleTypeDef hdma_spi2_tx;
+#ifdef RGB_LED_ENABLED
+extern DMA_HandleTypeDef hdma_spi1_tx;
+#endif
 extern TIM_HandleTypeDef htim2;
 extern TIM_HandleTypeDef htim3;
 extern TIM_HandleTypeDef htim4;
@@ -89,6 +92,13 @@ extern TIM_HandleTypeDef htim14;
 /******************************************************************************/
 /*           Cortex-M4 Processor Interruption and Exception Handlers          */
 /******************************************************************************/
+#ifdef RGB_LED_ENABLED
+void DMA2_Stream3_IRQHandler(void)
+{
+  HAL_DMA_IRQHandler(&hdma_spi1_tx);
+}
+#endif
+
 /**
   * @brief This function handles Non maskable interrupt.
   */

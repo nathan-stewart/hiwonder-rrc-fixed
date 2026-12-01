@@ -1,0 +1,20 @@
+#ifndef __RGB_LED_H_
+#define __RGB_LED_H_
+
+#include <stdint.h>
+#include "stm32f4xx_hal.h"
+
+void rgb_led_init(void);
+HAL_StatusTypeDef rgb_led_set_color(uint8_t led, uint8_t red, uint8_t green,
+                                   uint8_t blue);
+HAL_StatusTypeDef rgb_led_flush(void);
+HAL_StatusTypeDef rgb_led_wait_for_transfer(uint32_t timeout_ms);
+void rgb_led_hardware_test_once(void);
+
+void rgb_led_status_start(void);
+void rgb_led_status_mark_ready(void);
+void rgb_led_status_service(uint32_t now_ms);
+void rgb_led_status_set_host_color(uint8_t red, uint8_t green, uint8_t blue);
+void rgb_led_status_report_internal_fault(void);
+
+#endif

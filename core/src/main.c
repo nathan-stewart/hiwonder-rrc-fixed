@@ -36,6 +36,9 @@
 #include "log.h"
 #include "startup_diagnostics.h"
 #include <stdio.h>
+#ifdef RGB_LED_ENABLED
+#include "rgb_led.h"
+#endif
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -131,6 +134,13 @@ int main(void)
   MX_DMA_Init();
   MX_USART1_UART_Init();
   MX_SPI2_Init();
+#ifdef RGB_LED_ENABLED
+  MX_SPI1_Init();
+#endif
+#ifdef RGB_STATUS_LED
+  rgb_led_init();
+  rgb_led_status_start();
+#endif
   MX_TIM1_Init();
   MX_TIM2_Init();
   MX_TIM5_Init();

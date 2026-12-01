@@ -37,6 +37,17 @@ ifeq ($(BATTERY_SHUTDOWN_DIAGNOSTIC),1)
 DEFS += -DBATTERY_SHUTDOWN_DIAGNOSTIC
 endif
 
+# Autonomous RGB2 status indication is on in normal builds. The one-shot
+# hardware test takes precedence when explicitly requested.
+RGB_STATUS_LED ?= 1
+ifeq ($(RGB_HARDWARE_TEST),1)
+DEFS += -DRGB_LED_ENABLED -DRGB_HARDWARE_TEST
+C_SOURCES += Hiwonder/Peripherals/rgb_led.c
+else ifeq ($(RGB_STATUS_LED),1)
+DEFS += -DRGB_LED_ENABLED -DRGB_STATUS_LED
+C_SOURCES += Hiwonder/Peripherals/rgb_led.c
+endif
+
 # Diagnostic build: blink the system LED from a dedicated RTOS task.
 ifeq ($(SCHEDULER_BLINK_PROBE),1)
 DEFS += -DSCHEDULER_BLINK_PROBE

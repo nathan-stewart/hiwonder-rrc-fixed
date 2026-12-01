@@ -64,6 +64,7 @@ void battery_shutdown_initialize(void);
 BatteryShutdownConfig battery_shutdown_config_get(void);
 uint8_t battery_shutdown_config_set(const BatteryShutdownConfig *config);
 BatteryShutdownMode battery_shutdown_mode_get(void);
+uint8_t battery_shutdown_undervoltage_pending(void);
 uint32_t battery_shutdown_remaining_get(uint32_t now_ms);
 uint8_t battery_shutdown_host_request(uint32_t now_ms);
 uint8_t battery_shutdown_test_voltage_set(uint8_t enabled, uint16_t voltage_mv);

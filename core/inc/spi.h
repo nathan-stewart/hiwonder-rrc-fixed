@@ -33,12 +33,18 @@ extern "C" {
 /* USER CODE END Includes */
 
 extern SPI_HandleTypeDef hspi2;
+#ifdef RGB_LED_ENABLED
+extern SPI_HandleTypeDef hspi1;
+#endif
 
 /* USER CODE BEGIN Private defines */
 
 /* USER CODE END Private defines */
 
 void MX_SPI2_Init(void);
+#ifdef RGB_LED_ENABLED
+void MX_SPI1_Init(void);
+#endif
 
 /* USER CODE BEGIN Prototypes */
 

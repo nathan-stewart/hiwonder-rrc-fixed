@@ -13,6 +13,9 @@
 #include "packet_handle.h"
 #include "serial_servo.h"
 #include "startup_diagnostics.h"
+#ifdef RGB_LED_ENABLED
+#include "rgb_led.h"
+#endif
 
 
 void buzzers_init(void);
@@ -56,6 +59,9 @@ void app_task_entry(void *argument)
     pwm_servos_init();
 	serial_servo_init();
     leds_init();
+#ifdef RGB_HARDWARE_TEST
+    rgb_led_init();
+#endif
     buzzers_init();
 #ifdef BUZZER_GPIO_SQUARE_PROBE
     /* Bypass the buzzer queue and TIM12; test PA6 and the board buzzer circuit directly. */
@@ -115,6 +121,12 @@ void app_task_entry(void *argument)
     osStatus_t button_status = osTimerStart(button_timerHandle, BUTTON_TASK_PERIOD);
     osStatus_t battery_status = osTimerStart(battery_check_timerHandle, BATTERY_TASK_PERIOD);
 #endif
+#ifdef RGB_STATUS_LED
+    rgb_led_status_mark_ready();
+#endif
+#ifdef RGB_HARDWARE_TEST
+    rgb_led_hardware_test_once();
+#endif
 #ifdef SCHEDULER_BLINK_PROBE
     extern volatile uint32_t scheduler_probe_app_ready;
     /* The heartbeat also requires successful app initialization and timer starts. */
@@ -130,7 +142,12 @@ void app_task_entry(void *argument)
 //    set_chassis_type(CHASSIS_TYPE_TI4WD);
 
     for(;;) {
+#ifdef RGB_STATUS_LED
+        rgb_led_status_service(HAL_GetTick());
+        osDelay(50u);
+#else
 		osDelay(10000);
+#endif
     }
 }
 

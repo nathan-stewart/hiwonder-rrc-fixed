@@ -155,6 +155,15 @@ BatteryShutdownMode battery_shutdown_mode_get(void)
     return mode;
 }
 
+uint8_t battery_shutdown_undervoltage_pending(void)
+{
+    uint32_t primask = shutdown_state_lock();
+    uint8_t pending = battery_shutdown_state.below_timing &&
+        battery_shutdown_state.mode != BATTERY_SHUTDOWN_BATTERY_PROTECTION;
+    shutdown_state_unlock(primask);
+    return pending;
+}
+
 uint32_t battery_shutdown_remaining_get(uint32_t now_ms)
 {
     uint32_t primask = shutdown_state_lock();

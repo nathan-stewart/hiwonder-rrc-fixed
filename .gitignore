@@ -62,5 +62,8 @@ MDK-ARM/RosRobotControllerM4.uvguix.*
 MDK-ARM/RTE/
 .mxproject
 build-gcc
+/build-rgb/
+/build-status/
+/build-status-diag/
 
 /buildenv/sysroot/
