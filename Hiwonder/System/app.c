@@ -12,6 +12,7 @@
 #include "packet_reports.h"
 #include "packet_handle.h"
 #include "serial_servo.h"
+#include "startup_diagnostics.h"
 
 
 void buzzers_init(void);
@@ -38,6 +39,9 @@ void button_event_callback(ButtonObjectTypeDef *button,  ButtonEventIDEnum event
 
 void app_task_entry(void *argument)
 {
+#ifdef STARTUP_DIAGNOSTICS
+    startup_diag_mark(STARTUP_STAGE_APP_TASK);
+#endif
 #ifndef SCHEDULER_BLINK_PROBE
     extern osTimerId_t led_timerHandle;
 #endif
@@ -85,7 +89,23 @@ void app_task_entry(void *argument)
     /* Register command handlers before low-battery monitoring can report UVLO. */
     packet_handle_init();
 
-#ifndef SCHEDULER_BLINK_PROBE
+    /* Keep the board's active-low system LED visibly alive in normal builds. */
+#ifdef STARTUP_DIAGNOSTICS
+    if(led_flash(leds[0], 150u, 850u, 0u) != 0) {
+        startup_diag_fault(STARTUP_FAULT_RTOS_OBJECT);
+    }
+#else
+    (void)led_flash(leds[0], 150u, 850u, 0u);
+#endif
+
+#ifdef STARTUP_DIAGNOSTICS
+    if(osTimerStart(led_timerHandle, LED_TASK_PERIOD) != osOK ||
+       osTimerStart(buzzer_timerHandle, BUZZER_TASK_PERIOD) != osOK ||
+       osTimerStart(button_timerHandle, BUTTON_TASK_PERIOD) != osOK ||
+       osTimerStart(battery_check_timerHandle, BATTERY_TASK_PERIOD) != osOK) {
+        startup_diag_fault(STARTUP_FAULT_RTOS_OBJECT);
+    }
+#elif !defined(SCHEDULER_BLINK_PROBE)
     osTimerStart(led_timerHandle, LED_TASK_PERIOD);
     osTimerStart(buzzer_timerHandle, BUZZER_TASK_PERIOD);
     osTimerStart(button_timerHandle, BUTTON_TASK_PERIOD);

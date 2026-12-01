@@ -5,6 +5,7 @@
 #include "serial_servo.h"
 #include "packet_reports.h"
 #include "motors_param.h"
+#include "startup_diagnostics.h"
 #include <math.h>
 #include <string.h>
 
@@ -65,14 +66,25 @@ static uint32_t motor_telemetry_packet_sequence;
 
 void packet_send_shutdown_status(void)
 {
-    uint8_t report[5] = {
-        MOTOR_SHUTDOWN_STATUS,
-        motor_battery_shutdown_is_latched(),
-        motor_shutdown_get_reason(), 0u, 0u
-    };
-    uint16_t threshold = battery_shutdown_threshold_get();
-    report[3] = (uint8_t)threshold;
-    report[4] = (uint8_t)(threshold >> 8);
+    uint32_t now = HAL_GetTick();
+    BatteryShutdownConfig config = battery_shutdown_config_get();
+    uint32_t remaining = battery_shutdown_remaining_get(now);
+    uint8_t report[19] = { MOTOR_SHUTDOWN_STATUS,
+        (uint8_t)battery_shutdown_mode_get(), motor_shutdown_get_reason() };
+    report[3] = (uint8_t)remaining;
+    report[4] = (uint8_t)(remaining >> 8);
+    report[5] = (uint8_t)(remaining >> 16);
+    report[6] = (uint8_t)(remaining >> 24);
+    report[7] = (uint8_t)config.v3_threshold_mv;
+    report[8] = (uint8_t)(config.v3_threshold_mv >> 8);
+    for(uint8_t i = 0u; i < 4u; ++i) {
+        report[9u + i] = (uint8_t)(config.undervoltage_persistence_ms >> (8u * i));
+        report[13u + i] = (uint8_t)(config.pi_shutdown_grace_ms >> (8u * i));
+    }
+    report[17] = 0u; /* RRC Lite has no firmware-controllable Pi power cutoff. */
+#ifdef BATTERY_SHUTDOWN_DIAGNOSTIC
+    report[18] = 1u;
+#endif
     packet_transmit(&packet_controller, PACKET_FUNC_MOTOR, report, sizeof(report));
 }
 
@@ -596,28 +608,57 @@ static void packet_motor_handle(struct PacketRawFrame *frame)
         }
 
         case MOTOR_SET_UVLO_THRESHOLD: {
-            if(frame->data_length != 1u && frame->data_length != 3u) return;
+            if(frame->data_length != 1u && frame->data_length != 11u) return;
             uint8_t accepted = 1u;
-            if(frame->data_length == 3u) {
-                uint16_t threshold = (uint16_t)frame->data_and_checksum[1] |
-                    (uint16_t)((uint16_t)frame->data_and_checksum[2] << 8);
-                accepted = battery_shutdown_threshold_set(threshold);
+            if(frame->data_length == 11u) {
+                const uint8_t *data = frame->data_and_checksum;
+                BatteryShutdownConfig requested = {
+                    (uint16_t)data[1] | (uint16_t)((uint16_t)data[2] << 8),
+                    (uint32_t)data[3] | ((uint32_t)data[4] << 8) |
+                        ((uint32_t)data[5] << 16) | ((uint32_t)data[6] << 24),
+                    (uint32_t)data[7] | ((uint32_t)data[8] << 8) |
+                        ((uint32_t)data[9] << 16) | ((uint32_t)data[10] << 24)
+                };
+                accepted = battery_shutdown_config_set(&requested);
             }
-            uint8_t report[4] = { MOTOR_UVLO_THRESHOLD_STATUS, accepted, 0u, 0u };
-            uint16_t threshold = battery_shutdown_threshold_get();
-            report[2] = (uint8_t)threshold;
-            report[3] = (uint8_t)(threshold >> 8);
+            BatteryShutdownConfig config = battery_shutdown_config_get();
+            uint8_t report[12] = { MOTOR_UVLO_THRESHOLD_STATUS, accepted,
+                (uint8_t)config.v3_threshold_mv,
+                (uint8_t)(config.v3_threshold_mv >> 8) };
+            for(uint8_t i = 0u; i < 4u; ++i) {
+                report[4u + i] = (uint8_t)(config.undervoltage_persistence_ms >> (8u * i));
+                report[8u + i] = (uint8_t)(config.pi_shutdown_grace_ms >> (8u * i));
+            }
             packet_transmit(&packet_controller, PACKET_FUNC_MOTOR, report, sizeof(report));
             break;
         }
+
+#ifdef BATTERY_SHUTDOWN_DIAGNOSTIC
+        case 0x0Bu: {
+            if(frame->data_length != 1u && frame->data_length != 4u) return;
+            uint8_t accepted = 1u;
+            if(frame->data_length == 4u) {
+                uint16_t mv = (uint16_t)frame->data_and_checksum[2] |
+                    (uint16_t)((uint16_t)frame->data_and_checksum[3] << 8);
+                accepted = battery_shutdown_test_voltage_set(
+                    frame->data_and_checksum[1], mv);
+            }
+            uint16_t mv = battery_shutdown_test_voltage_get();
+            uint8_t response[5] = {0x8Bu, accepted,
+                battery_shutdown_test_voltage_enabled(),
+                (uint8_t)mv, (uint8_t)(mv >> 8)};
+            packet_transmit(&packet_controller, PACKET_FUNC_MOTOR,
+                            response, sizeof(response));
+            break;
+        }
+#endif
 
         case MOTOR_REQUEST_SHUTDOWN: {
             if(frame->data_length != 1u && frame->data_length != 2u) return;
             if(frame->data_length == 2u &&
                frame->data_and_checksum[1] != MOTOR_SHUTDOWN_REASON_HOST) return;
             if(frame->data_length == 2u) {
-                motor_latch_shutdown(MOTOR_SHUTDOWN_REASON_HOST);
-                buzzer_distress_activate(buzzers[0]);
+                battery_shutdown_host_request(HAL_GetTick());
             }
             packet_send_shutdown_status();
             break;
@@ -808,7 +849,14 @@ void packet_handle_init(void)
 #if ENABLE_OLED
 	packet_register_callback(&packet_controller, PACKET_FUNC_OLED, packet_oled_handle);
 #endif
-    (void)osThreadNew(motor_encoder_telemetry_task_entry, NULL,
-                      &motor_telemetry_task_attributes);
+    osThreadId_t telemetry_task = osThreadNew(motor_encoder_telemetry_task_entry,
+                                               NULL, &motor_telemetry_task_attributes);
+#ifdef STARTUP_DIAGNOSTICS
+    if(telemetry_task == NULL) {
+        startup_diag_fault(STARTUP_FAULT_RTOS_OBJECT);
+    }
+#else
+    (void)telemetry_task;
+#endif
 }
 

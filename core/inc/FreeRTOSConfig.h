@@ -52,6 +52,9 @@
   #include <stdint.h>
   extern uint32_t SystemCoreClock;
 #endif
+#ifdef STARTUP_DIAGNOSTICS
+#include "startup_diagnostics.h"
+#endif
 #ifndef CMSIS_device_header
 #define CMSIS_device_header "stm32f4xx.h"
 #endif /* CMSIS_device_header */
@@ -71,6 +74,13 @@
 #define configTOTAL_HEAP_SIZE                    ((size_t)20480)
 #define configMAX_TASK_NAME_LEN                  ( 16 )
 #define configUSE_TRACE_FACILITY                 1
+#ifdef STARTUP_DIAGNOSTICS
+#define configCHECK_FOR_STACK_OVERFLOW            2
+#define configUSE_MALLOC_FAILED_HOOK              1
+#else
+#define configCHECK_FOR_STACK_OVERFLOW            0
+#define configUSE_MALLOC_FAILED_HOOK              0
+#endif
 #define configUSE_16_BIT_TICKS                   0
 #define configUSE_MUTEXES                        1
 #define configQUEUE_REGISTRY_SIZE                8
@@ -152,7 +162,13 @@ See http://www.FreeRTOS.org/RTOS-Cortex-M3-M4.html. */
 /* Normal assert() semantics without relying on the provision of an assert.h
 header file. */
 /* USER CODE BEGIN 1 */
+#ifdef STARTUP_DIAGNOSTICS
+void startup_diag_fault(uint32_t reason);
+#define configASSERT( x ) do { if ((x) == 0) { taskDISABLE_INTERRUPTS(); \
+  startup_diag_fault(STARTUP_FAULT_ASSERT); } } while (0)
+#else
 #define configASSERT( x ) if ((x) == 0) {taskDISABLE_INTERRUPTS(); for( ;; );}
+#endif
 /* USER CODE END 1 */
 
 /* Definitions that map the FreeRTOS port interrupt handlers to their CMSIS

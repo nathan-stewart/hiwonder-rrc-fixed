@@ -14,7 +14,7 @@ static uint32_t distress_interval_ms(uint64_t elapsed_ms)
 
 void buzzer_distress_activate(BuzzerObjectTypeDef *self)
 {
-    if(self == 0 || self->distress_active) return;
+    if(self == 0 || self->distress_active || self->distress_terminated) return;
     self->distress_active = 1u;
     self->distress_elapsed_ms = 0u;
     self->distress_call_start_ms = 0u;
@@ -22,6 +22,15 @@ void buzzer_distress_activate(BuzzerObjectTypeDef *self)
     self->distress_call_started = 1u;
     self->distress_phase = 1u;
     self->set_pwm(self, DISTRESS_FREQUENCY_HZ);
+}
+
+void buzzer_distress_stop(BuzzerObjectTypeDef *self)
+{
+    if(self == 0 || !self->distress_active) return;
+    self->distress_active = 0u;
+    self->distress_terminated = 1u;
+    self->distress_call_started = 0u;
+    self->set_pwm(self, 0u);
 }
 
 uint8_t buzzer_distress_is_active(const BuzzerObjectTypeDef *self)
@@ -57,6 +66,10 @@ static void buzzer_distress_tick(BuzzerObjectTypeDef *self, uint32_t period)
 
 void buzzer_task_handler(BuzzerObjectTypeDef *self, uint32_t period)
 {
+    if(self->distress_terminated) {
+        self->set_pwm(self, 0u);
+        return;
+    }
     if(self->distress_active) {
         buzzer_distress_tick(self, period);
         return;
@@ -152,6 +165,7 @@ void buzzer_object_init(BuzzerObjectTypeDef *self)
 {
     self->stage = BUZZER_STAGE_IDLE;
     self->distress_active = 0u;
+    self->distress_terminated = 0u;
     self->distress_elapsed_ms = 0u;
     self->distress_call_start_ms = 0u;
     self->distress_next_call_ms = 0u;

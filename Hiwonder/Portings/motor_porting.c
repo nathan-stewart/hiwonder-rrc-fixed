@@ -15,7 +15,7 @@ void motor_latch_shutdown(uint8_t reason)
 {
     uint32_t primask = __get_PRIMASK();
     __disable_irq();
-    if(!battery_shutdown_latched) {
+    if(!battery_shutdown_latched || reason == 2u) {
         battery_shutdown_latched = 1u;
         motor_shutdown_reason = reason;
     }
@@ -26,11 +26,6 @@ void motor_latch_shutdown(uint8_t reason)
     }
     motor_watchdog_disarm(&motor_watchdog);
     __set_PRIMASK(primask);
-}
-
-void motor_latch_battery_shutdown(void)
-{
-    motor_latch_shutdown(2u);
 }
 
 uint8_t motor_battery_shutdown_is_latched(void)

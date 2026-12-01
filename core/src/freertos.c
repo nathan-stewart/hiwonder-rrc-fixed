@@ -23,6 +23,7 @@
 #include "task.h"
 #include "main.h"
 #include "cmsis_os.h"
+#include "startup_diagnostics.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
@@ -353,6 +354,20 @@ void vApplicationTickHook( void )
 }
 /* USER CODE END 3 */
 
+#ifdef STARTUP_DIAGNOSTICS
+void vApplicationMallocFailedHook(void)
+{
+    startup_diag_fault(STARTUP_FAULT_MALLOC);
+}
+
+void vApplicationStackOverflowHook(TaskHandle_t task, char *task_name)
+{
+    (void)task;
+    (void)task_name;
+    startup_diag_fault(STARTUP_FAULT_STACK_OVERFLOW);
+}
+#endif
+
 /**
   * @brief  FreeRTOS initialization
   * @param  None
@@ -476,6 +491,25 @@ void MX_FREERTOS_Init(void) {
   /* USER CODE BEGIN RTOS_EVENTS */
     /* add events, ... */
   /* USER CODE END RTOS_EVENTS */
+
+#ifdef STARTUP_DIAGNOSTICS
+  if (oled_mutexHandle == NULL || packet_tx_idleHandle == NULL ||
+      packet_rx_not_emptyHandle == NULL || mpu6050_data_readyHandle == NULL ||
+      sbus_data_ready_01_Handle == NULL || spi_tx_finishedHandle == NULL ||
+      bluetooth_tx_idleHandle == NULL || serial_servo_rx_completeHandle == NULL ||
+      button_timerHandle == NULL || led_timerHandle == NULL ||
+      lvgl_timerHandle == NULL || buzzer_timerHandle == NULL ||
+      battery_check_timerHandle == NULL || packet_tx_queueHandle == NULL ||
+      lvgl_event_queueHandle == NULL || moving_ctrl_queueHandle == NULL ||
+      bluetooth_tx_queueHandle == NULL || defaultTaskHandle == NULL ||
+      packet_tx_taskHandle == NULL || packet_rx_taskHandle == NULL ||
+      sbus_rx_taskHandle == NULL || gui_taskHandle == NULL ||
+      app_taskHandle == NULL || bluetooth_taskHandle == NULL ||
+      oled_taskHandle == NULL || sbus_data_ready_event_Handle == NULL) {
+    startup_diag_fault(STARTUP_FAULT_RTOS_OBJECT);
+  }
+  startup_diag_mark(STARTUP_STAGE_RTOS_OBJECTS);
+#endif
 
 }
 

@@ -56,14 +56,19 @@ typedef struct{
 
 void set_chassis_type(uint8_t chassis_type);
 void motor_watchdog_control_tick_from_isr(void);
-void motor_latch_battery_shutdown(void);
 void motor_latch_shutdown(uint8_t reason);
 uint8_t motor_battery_shutdown_is_latched(void);
 uint8_t motor_shutdown_get_reason(void);
 uint8_t battery_motor_commands_allowed(void);
 void battery_shutdown_initialize(void);
-uint16_t battery_shutdown_threshold_get(void);
-uint8_t battery_shutdown_threshold_set(uint16_t threshold_mv);
+BatteryShutdownConfig battery_shutdown_config_get(void);
+uint8_t battery_shutdown_config_set(const BatteryShutdownConfig *config);
+BatteryShutdownMode battery_shutdown_mode_get(void);
+uint32_t battery_shutdown_remaining_get(uint32_t now_ms);
+uint8_t battery_shutdown_host_request(uint32_t now_ms);
+uint8_t battery_shutdown_test_voltage_set(uint8_t enabled, uint16_t voltage_mv);
+uint8_t battery_shutdown_test_voltage_enabled(void);
+uint16_t battery_shutdown_test_voltage_get(void);
 void packet_send_shutdown_status(void);
 
 

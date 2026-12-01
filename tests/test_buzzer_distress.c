@@ -101,5 +101,12 @@ int main(void)
     assert(buzzer.distress_call_start_ms == 300060u);
     advance_to(&buzzer, 310080u);
     assert(buzzer.distress_call_start_ms == 310080u);
+
+    buzzer_distress_stop(&buzzer);
+    assert(!buzzer_distress_is_active(&buzzer));
+    buzzer_task_handler(&buzzer, 30u);
+    assert(last_frequency == 0u);
+    buzzer_distress_activate(&buzzer);
+    assert(!buzzer_distress_is_active(&buzzer));
     return 0;
 }

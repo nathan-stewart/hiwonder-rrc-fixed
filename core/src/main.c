@@ -34,6 +34,7 @@
 /* USER CODE BEGIN Includes */
 #include "lwmem_porting.h"
 #include "log.h"
+#include "startup_diagnostics.h"
 #include <stdio.h>
 /* USER CODE END Includes */
 
@@ -124,6 +125,9 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
+#ifdef STARTUP_DIAGNOSTICS
+  startup_diag_mark(STARTUP_STAGE_GPIO);
+#endif
   MX_DMA_Init();
   MX_USART1_UART_Init();
   MX_SPI2_Init();
@@ -150,6 +154,9 @@ int main(void)
 
   /* Initialize interrupts */
   MX_NVIC_Init();
+#ifdef STARTUP_DIAGNOSTICS
+  startup_diag_mark(STARTUP_STAGE_PERIPHERALS);
+#endif
 #ifdef BUZZER_TIM12_PROBE
   /* Exercise the PA6 square-wave ISR before the scheduler and buzzer module. */
   __HAL_TIM_SET_COUNTER(&htim12, 0U);
@@ -175,7 +182,14 @@ int main(void)
   MX_FREERTOS_Init();
 
   /* Start scheduler */
+#ifdef STARTUP_DIAGNOSTICS
+  if(osKernelStart() != osOK) {
+    startup_diag_fault(STARTUP_FAULT_KERNEL_START);
+  }
+  startup_diag_fault(STARTUP_FAULT_KERNEL_START);
+#else
   osKernelStart();
+#endif
   /* We should never get here as control is now taken by the scheduler */
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
@@ -356,10 +370,15 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
+#ifdef STARTUP_DIAGNOSTICS
+    __disable_irq();
+    startup_diag_fault(STARTUP_FAULT_ERROR_HANDLER);
+#else
     /* User can add his own implementation to report the HAL error return state */
     __disable_irq();
     while (1) {
     }
+#endif
   /* USER CODE END Error_Handler_Debug */
 }
 

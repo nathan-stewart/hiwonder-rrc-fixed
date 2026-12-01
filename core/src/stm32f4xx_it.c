@@ -26,6 +26,7 @@
 #include "tim.h"
 #include "serial_servo.h"
 #include "packet_handle.h"
+#include "startup_diagnostics.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -106,16 +107,28 @@ void NMI_Handler(void)
 /**
   * @brief This function handles Hard fault interrupt.
   */
+#ifdef STARTUP_DIAGNOSTICS
+#define STARTUP_EXCEPTION_HANDLER(handler_name, fault_id) \
+  __attribute__((naked)) void handler_name(void) { \
+    __asm volatile( \
+      "tst lr, #4\n" \
+      "ite eq\n" \
+      "mrseq r0, msp\n" \
+      "mrsne r0, psp\n" \
+      "mov r1, lr\n" \
+      "movs r2, #" #fault_id "\n" \
+      "b startup_diag_fault_from_exception\n"); \
+  }
+
+STARTUP_EXCEPTION_HANDLER(HardFault_Handler, 4)
+STARTUP_EXCEPTION_HANDLER(MemManage_Handler, 5)
+STARTUP_EXCEPTION_HANDLER(BusFault_Handler, 6)
+STARTUP_EXCEPTION_HANDLER(UsageFault_Handler, 7)
+#undef STARTUP_EXCEPTION_HANDLER
+#else
 void HardFault_Handler(void)
 {
-  /* USER CODE BEGIN HardFault_IRQn 0 */
-
-  /* USER CODE END HardFault_IRQn 0 */
-  while (1)
-  {
-    /* USER CODE BEGIN W1_HardFault_IRQn 0 */
-    /* USER CODE END W1_HardFault_IRQn 0 */
-  }
+  while (1) { }
 }
 
 /**
@@ -162,6 +175,7 @@ void UsageFault_Handler(void)
     /* USER CODE END W1_UsageFault_IRQn 0 */
   }
 }
+#endif
 
 /**
   * @brief This function handles Debug monitor.

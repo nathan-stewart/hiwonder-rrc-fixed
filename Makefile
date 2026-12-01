@@ -16,11 +16,26 @@ include gcc/includes.mk
 
 C_SOURCES += gcc/gcc_syscalls.c
 
+# Isolated startup-failure diagnostic build. Keep this opt-in so production
+# firmware retains the normal scheduler, fault, and allocation behavior.
+ifeq ($(STARTUP_DIAGNOSTICS),1)
+C_SOURCES += Hiwonder/System/startup_diagnostics.c
+endif
+
 DEFS := \
   -DUSE_HAL_DRIVER \
   -DSTM32F407xx \
   -DLV_CONF_INCLUDE_SIMPLE \
   -DLV_LVGL_H_INCLUDE_SIMPLE
+
+ifeq ($(STARTUP_DIAGNOSTICS),1)
+DEFS += -DSTARTUP_DIAGNOSTICS
+endif
+
+# Diagnostic-only synthetic pack voltage input for physical acceptance tests.
+ifeq ($(BATTERY_SHUTDOWN_DIAGNOSTIC),1)
+DEFS += -DBATTERY_SHUTDOWN_DIAGNOSTIC
+endif
 
 # Diagnostic build: blink the system LED from a dedicated RTOS task.
 ifeq ($(SCHEDULER_BLINK_PROBE),1)

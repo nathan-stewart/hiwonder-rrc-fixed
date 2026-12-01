@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include "lwmem_porting.h"
 #include "packet_handle.h"
+#include "startup_diagnostics.h"
 
 #define PACKET_RX_FIFO_BUFFER_SIZE 2048 /* FIFO buffer length */
 #define PACKET_RX_DMA_BUFFER_SIZE 256 /* Length of one DMA buffer */
@@ -103,6 +104,9 @@ void packet_rx_task_entry(void *argument)
 /** * @brief UART protocol packet transmit-task entry * When UART transmission completes, check whether the queue is empty; if not, take the next item and transmit it immediately * When the queue becomes empty, set the transmit-idle flag and end the interrupt * https://note.youdao.com/s/D1lHKSH0 * @param argument reserved * @retval void */
 void packet_tx_task_entry(void *argument)
 {
+#ifdef STARTUP_DIAGNOSTICS
+    startup_diag_mark(STARTUP_STAGE_SCHEDULER);
+#endif
     for(;;) {
         osSemaphoreAcquire(packet_tx_idleHandle, osWaitForever); /* Wait for transmit-idle signal */
         osStatus_t status = osMessageQueueGet(packet_tx_queueHandle, &packet_controller.tx_dma_buffer, NULL, osWaitForever); /* Take data from transmit queue */

@@ -40,6 +40,7 @@ struct BuzzerObject {
     BuzzerStageEnum stage;   /**< @brief Current buzzer-control state-machine state */
     uint32_t ticks_count;    /**< @brief Millisecond counter used to advance the state machine */
     uint8_t distress_active;
+    uint8_t distress_terminated;
     uint64_t distress_elapsed_ms;
     uint64_t distress_call_start_ms;
     uint64_t distress_next_call_ms;
@@ -65,6 +66,7 @@ void buzzer_object_init(BuzzerObjectTypeDef *self);
 */
 void buzzer_task_handler(BuzzerObjectTypeDef *self, uint32_t period);
 void buzzer_distress_activate(BuzzerObjectTypeDef *self);
+void buzzer_distress_stop(BuzzerObjectTypeDef *self);
 uint8_t buzzer_distress_is_active(const BuzzerObjectTypeDef *self);
 
 /** * @brief Sound buzzer continuously * @param self Buzzer object pointer * @param freq buzzer frequency * @retval 0 success * @retval !=0 failure

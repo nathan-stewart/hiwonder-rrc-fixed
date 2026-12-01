@@ -4,12 +4,36 @@
 #include "buzzer.h"
 #include "packet_reports.h"
 #include "packet.h"
-#include "buzzer.h"
+#define MOTOR_SHUTDOWN_REASON_HOST 1u
+#define MOTOR_SHUTDOWN_REASON_UNDERVOLTAGE 2u
 
 float battery_volt = 0.0f; /* Filtered pack voltage, in millivolts */
 static uint16_t adc_value[2];
+static uint32_t last_shutdown_status_ms;
 static BatteryShutdownStateTypeDef battery_shutdown_state;
-static uint16_t battery_shutdown_threshold_mv = BATTERY_SHUTDOWN_THRESHOLD_MV;
+static BatteryShutdownConfig battery_shutdown_config = {
+    BATTERY_SHUTDOWN_DEFAULT_V3_MV,
+    BATTERY_SHUTDOWN_DEFAULT_PERSISTENCE_MS,
+    BATTERY_SHUTDOWN_DEFAULT_GRACE_MS
+};
+/* Schematic and firmware inspection found no MCU-controlled Pi rail. */
+static const BatteryPowerControlBackend power_control_backend = {0u, 0, 0};
+#ifdef BATTERY_SHUTDOWN_DIAGNOSTIC
+static uint8_t test_voltage_enabled;
+static uint16_t test_voltage_mv;
+#endif
+
+static uint32_t shutdown_state_lock(void)
+{
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    return primask;
+}
+
+static void shutdown_state_unlock(uint32_t primask)
+{
+    __set_PRIMASK(primask);
+}
 
 extern osMessageQueueId_t lvgl_event_queueHandle;
 #if ENABLE_BLUETOOTH&&ENABLE_BLUETOOTH_BATTERY_REPORT /* Included when Bluetooth voltage reporting is enabled */
@@ -31,14 +55,38 @@ void battery_check_timer_callback(void *argument)
     }
     HAL_ADC_Start_DMA(&hadc1, (uint32_t*)adc_value, 2);
 
-    if(battery_shutdown_update(&battery_shutdown_state,
-                               (uint16_t)(battery_volt + 0.5f),
-                               battery_shutdown_threshold_mv,
-                               measurement_valid)) {
-        motor_latch_battery_shutdown();
-        buzzer_distress_activate(buzzers[0]);
-        packet_send_shutdown_status();
+    uint32_t now_ms = HAL_GetTick();
+    uint16_t policy_voltage_mv = (uint16_t)(battery_volt + 0.5f);
+#ifdef BATTERY_SHUTDOWN_DIAGNOSTIC
+    if(test_voltage_enabled) {
+        policy_voltage_mv = test_voltage_mv;
+        measurement_valid = 1u;
     }
+#endif
+    uint32_t primask = shutdown_state_lock();
+    uint8_t actions = battery_shutdown_update(&battery_shutdown_state,
+        &battery_shutdown_config, policy_voltage_mv,
+        measurement_valid, now_ms);
+    if(actions & BATTERY_SHUTDOWN_ACTION_MOTOR_LOCKOUT) {
+        motor_latch_shutdown(MOTOR_SHUTDOWN_REASON_UNDERVOLTAGE);
+    }
+    if(actions & BATTERY_SHUTDOWN_ACTION_STOP_LOCATOR)
+        buzzer_distress_stop(buzzers[0]);
+    uint8_t status_due = (actions & (BATTERY_SHUTDOWN_ACTION_BATTERY_PROTECTION |
+                                     BATTERY_SHUTDOWN_ACTION_RETRIEVAL)) != 0u;
+    if(battery_shutdown_mode_get() == BATTERY_SHUTDOWN_PENDING &&
+       (uint32_t)(now_ms - last_shutdown_status_ms) >= 1000u) {
+        last_shutdown_status_ms = now_ms;
+        status_due = 1u;
+    }
+    shutdown_state_unlock(primask);
+    if(actions & BATTERY_SHUTDOWN_ACTION_RETRIEVAL)
+        (void)battery_shutdown_apply_power_action(&power_control_backend, actions,
+            BATTERY_SHUTDOWN_REASON_HOST);
+    if(actions & BATTERY_SHUTDOWN_ACTION_BATTERY_PROTECTION)
+        (void)battery_shutdown_apply_power_action(&power_control_backend, actions,
+            BATTERY_SHUTDOWN_REASON_UNDERVOLTAGE);
+    if(status_due) packet_send_shutdown_status();
     static int battery_report_count = 0;
     battery_report_count++;
 
@@ -69,18 +117,6 @@ void battery_check_timer_callback(void *argument)
 #endif
     }
 
-#if ENABLE_BATTERY_LOW_ALARM
-    static int count = 0;
-    if(battery_volt < BATTERY_LOW_ALARM_THRESHOLD && battery_volt > 4900) {
-        count++;
-    } else {
-        count = 0;
-    }
-    if(count > (int)(10 * 1000 / BATTERY_TASK_PERIOD)) { /* Trigger the alarm once every 10 s */
-        buzzer_didi(buzzers[0], 2100, 800, 200, 5);
-        count = 0;
-    }
-#endif
 }
 
 uint8_t battery_motor_commands_allowed(void)
@@ -92,18 +128,85 @@ uint8_t battery_motor_commands_allowed(void)
 void battery_shutdown_initialize(void)
 {
     battery_shutdown_init(&battery_shutdown_state);
-    battery_shutdown_threshold_mv = BATTERY_SHUTDOWN_THRESHOLD_MV;
 }
 
-uint16_t battery_shutdown_threshold_get(void)
+BatteryShutdownConfig battery_shutdown_config_get(void)
 {
-    return battery_shutdown_threshold_mv;
+    uint32_t primask = shutdown_state_lock();
+    BatteryShutdownConfig config = battery_shutdown_config;
+    shutdown_state_unlock(primask);
+    return config;
 }
 
-uint8_t battery_shutdown_threshold_set(uint16_t threshold_mv)
+uint8_t battery_shutdown_config_set(const BatteryShutdownConfig *config)
 {
-    if(threshold_mv < BATTERY_SHUTDOWN_THRESHOLD_MV || threshold_mv > 11000u ||
-       motor_battery_shutdown_is_latched()) return 0u;
-    battery_shutdown_threshold_mv = threshold_mv;
+    uint32_t primask = shutdown_state_lock();
+    uint8_t accepted = battery_shutdown_set_config(&battery_shutdown_state,
+        &battery_shutdown_config, config);
+    shutdown_state_unlock(primask);
+    return accepted;
+}
+
+BatteryShutdownMode battery_shutdown_mode_get(void)
+{
+    uint32_t primask = shutdown_state_lock();
+    BatteryShutdownMode mode = battery_shutdown_state.mode;
+    shutdown_state_unlock(primask);
+    return mode;
+}
+
+uint32_t battery_shutdown_remaining_get(uint32_t now_ms)
+{
+    uint32_t primask = shutdown_state_lock();
+    uint32_t remaining = battery_shutdown_remaining_ms(&battery_shutdown_state,
+        &battery_shutdown_config, now_ms);
+    shutdown_state_unlock(primask);
+    return remaining;
+}
+
+uint8_t battery_shutdown_host_request(uint32_t now_ms)
+{
+    uint32_t primask = shutdown_state_lock();
+    uint8_t actions = battery_shutdown_request_host(&battery_shutdown_state, now_ms);
+    if(actions & BATTERY_SHUTDOWN_ACTION_START_LOCATOR)
+        last_shutdown_status_ms = now_ms;
+    if(actions & BATTERY_SHUTDOWN_ACTION_MOTOR_LOCKOUT) {
+        motor_latch_shutdown(MOTOR_SHUTDOWN_REASON_HOST);
+        buzzer_distress_activate(buzzers[0]);
+    }
+    shutdown_state_unlock(primask);
+    return actions;
+}
+
+uint8_t battery_shutdown_test_voltage_set(uint8_t enabled, uint16_t voltage_mv)
+{
+#ifdef BATTERY_SHUTDOWN_DIAGNOSTIC
+    if(enabled > 1u || (enabled && (voltage_mv < 1000u || voltage_mv > 20000u)))
+        return 0u;
+    test_voltage_enabled = enabled;
+    if(enabled) test_voltage_mv = voltage_mv;
     return 1u;
+#else
+    (void)enabled;
+    (void)voltage_mv;
+    return 0u;
+#endif
+}
+
+uint8_t battery_shutdown_test_voltage_enabled(void)
+{
+#ifdef BATTERY_SHUTDOWN_DIAGNOSTIC
+    return test_voltage_enabled;
+#else
+    return 0u;
+#endif
+}
+
+uint16_t battery_shutdown_test_voltage_get(void)
+{
+#ifdef BATTERY_SHUTDOWN_DIAGNOSTIC
+    return test_voltage_mv;
+#else
+    return 0u;
+#endif
 }
