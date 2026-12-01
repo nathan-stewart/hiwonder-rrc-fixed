@@ -23,6 +23,12 @@
 #define MOTOR_UVLO_THRESHOLD_STATUS 0x89u
 #define MOTOR_SHUTDOWN_REASON_HOST 1u
 #define MOTOR_ENCODER_TELEMETRY 0x88u
+#define MOTOR_FIRMWARE_ID_QUERY 0x0Cu
+#define MOTOR_FIRMWARE_ID_REPLY 0x8Cu
+
+#ifndef RRC_BUILD_ID
+#define RRC_BUILD_ID "unknown;mode=unspecified"
+#endif
 
 #define MOTOR_CONTROL_PERIOD_US 10000u
 #ifndef MOTOR_ENCODER_TELEMETRY_RATE_HZ
@@ -244,17 +250,10 @@ static void packet_led_handle(struct PacketRawFrame *frame)
     }
 
 #ifdef RGB_STATUS_LED
-    /* RGB1 command payload: [device=2, op=set-color, R, G, B]. */
-    if(frame->data_length == 5u && frame->data_and_checksum[0] == 2u &&
-       frame->data_and_checksum[1] == 1u) {
-        const uint8_t *rgb = &frame->data_and_checksum[2];
-        const uint8_t max_intensity = 8u; /* 3% of 8-bit full scale. */
-        uint8_t red = (uint8_t)(((uint16_t)rgb[0] * max_intensity + 127u) / 255u);
-        uint8_t green = (uint8_t)(((uint16_t)rgb[1] * max_intensity + 127u) / 255u);
-        uint8_t blue = (uint8_t)(((uint16_t)rgb[2] * max_intensity + 127u) / 255u);
-        /* Physical RGB1 is the first pixel; RGB2 stays firmware-owned. */
-        rgb_led_status_set_host_color(red, green, blue);
-    }
+    /* RGB1 payload validation and command behavior live in the portable model. */
+    (void)rgb_led_status_accept_host_payload(frame->data_and_checksum,
+                                              frame->data_length,
+                                              HAL_GetTick());
 #endif
 }
 
@@ -735,6 +734,20 @@ static void packet_motor_handle(struct PacketRawFrame *frame)
             motor_state_unlock(primask);
             packet_transmit(&packet_controller, PACKET_FUNC_MOTOR,
                             &report, sizeof(report));
+            break;
+        }
+
+        case MOTOR_FIRMWARE_ID_QUERY: {
+            static const char identity[] = RRC_BUILD_ID;
+            uint8_t report[64];
+            size_t identity_length = sizeof(identity) - 1u;
+            if(identity_length > sizeof(report) - 1u) {
+                identity_length = sizeof(report) - 1u;
+            }
+            report[0] = MOTOR_FIRMWARE_ID_REPLY;
+            memcpy(&report[1], identity, identity_length);
+            packet_transmit(&packet_controller, PACKET_FUNC_MOTOR, report,
+                            (uint8_t)(identity_length + 1u));
             break;
         }
 

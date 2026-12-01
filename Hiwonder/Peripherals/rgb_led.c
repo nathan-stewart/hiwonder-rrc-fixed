@@ -29,8 +29,7 @@ static uint8_t have_transmitted;
 static uint8_t colors_dirty;
 static uint8_t status_ready;
 static volatile uint8_t status_internal_fault;
-static volatile uint8_t host_color_pending;
-static volatile uint8_t pending_host_rgb[3];
+static RGBStatusLogic rgb1_status;
 
 static void append_symbol(uint16_t *bit_index, uint8_t symbol)
 {
@@ -68,7 +67,7 @@ void rgb_led_init(void)
     memset(tx_buffer, 0, sizeof(tx_buffer));
     have_transmitted = 0u;
     colors_dirty = 1u;
-    host_color_pending = 0u;
+    rgb_status_logic_init(&rgb1_status, HAL_GetTick());
 }
 
 HAL_StatusTypeDef rgb_led_set_color(uint8_t led, uint8_t red, uint8_t green,
@@ -171,8 +170,17 @@ void rgb_led_status_start(void)
 {
     status_ready = 0u;
     status_internal_fault = 0u;
-    /* RGB1 stays black; RGB2 is blue until application initialization ends. */
-    (void)rgb_led_set_color(1u, 0u, 0u, RGB_STATUS_LEVEL);
+    rgb_status_logic_init(&rgb1_status, HAL_GetTick());
+    /* RGB1 is red until an explicit host lifecycle declaration arrives. */
+    colors[0][0] = RGB_STATUS_LEVEL;
+    colors[0][1] = 0u;
+    colors[0][2] = 0u;
+    /* RGB2 keeps its existing controller-initializing indication. */
+    colors[1][0] = 0u;
+    colors[1][1] = 0u;
+    colors[1][2] = RGB_STATUS_LEVEL;
+    colors_dirty = 1u;
+    (void)rgb_led_flush();
 }
 
 void rgb_led_status_mark_ready(void)
@@ -185,15 +193,15 @@ void rgb_led_status_report_internal_fault(void)
     status_internal_fault = 1u;
 }
 
-void rgb_led_status_set_host_color(uint8_t red, uint8_t green, uint8_t blue)
+uint8_t rgb_led_status_accept_host_payload(const uint8_t *payload,
+                                           uint8_t length, uint32_t now_ms)
 {
     uint32_t primask = __get_PRIMASK();
     __disable_irq();
-    pending_host_rgb[0] = red;
-    pending_host_rgb[1] = green;
-    pending_host_rgb[2] = blue;
-    host_color_pending = 1u;
+    uint8_t accepted = rgb_status_logic_accept(&rgb1_status, payload,
+                                               length, now_ms);
     __set_PRIMASK(primask);
+    return accepted;
 }
 
 void rgb_led_status_service(uint32_t now_ms)
@@ -201,22 +209,14 @@ void rgb_led_status_service(uint32_t now_ms)
     uint8_t red = 0u;
     uint8_t green = 0u;
     uint8_t blue = 0u;
-    uint8_t host_rgb[3];
-    uint8_t apply_host_color = 0u;
+    RGBStatusLogic rgb1_snapshot;
     uint32_t primask = __get_PRIMASK();
     __disable_irq();
-    if(host_color_pending) {
-        host_rgb[0] = pending_host_rgb[0];
-        host_rgb[1] = pending_host_rgb[1];
-        host_rgb[2] = pending_host_rgb[2];
-        host_color_pending = 0u;
-        apply_host_color = 1u;
-    }
+    rgb1_snapshot = rgb1_status;
     __set_PRIMASK(primask);
 
-    if(apply_host_color) {
-        (void)rgb_led_set_color(0u, host_rgb[0], host_rgb[1], host_rgb[2]);
-    }
+    RGBStatusColor rgb1 = rgb_status_logic_render(&rgb1_snapshot, now_ms);
+    (void)rgb_led_set_color(0u, rgb1.red, rgb1.green, rgb1.blue);
     BatteryShutdownMode battery_mode = battery_shutdown_mode_get();
 
     if(battery_mode == BATTERY_SHUTDOWN_BATTERY_PROTECTION) {
@@ -235,7 +235,7 @@ void rgb_led_status_service(uint32_t now_ms)
         green = RGB_STATUS_LEVEL;
     }
 
-    /* Status owns RGB2 only. The RGB1 pixel remains off for future host control. */
+    /* RGB2's existing controller and protection indication is unchanged. */
     (void)rgb_led_set_color(1u, red, green, blue);
     (void)rgb_led_flush();
 }

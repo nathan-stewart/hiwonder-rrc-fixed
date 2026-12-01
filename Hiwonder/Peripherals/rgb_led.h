@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include "stm32f4xx_hal.h"
+#include "rgb_status_logic.h"
 
 void rgb_led_init(void);
 HAL_StatusTypeDef rgb_led_set_color(uint8_t led, uint8_t red, uint8_t green,
@@ -14,7 +15,8 @@ void rgb_led_hardware_test_once(void);
 void rgb_led_status_start(void);
 void rgb_led_status_mark_ready(void);
 void rgb_led_status_service(uint32_t now_ms);
-void rgb_led_status_set_host_color(uint8_t red, uint8_t green, uint8_t blue);
+uint8_t rgb_led_status_accept_host_payload(const uint8_t *payload,
+                                           uint8_t length, uint32_t now_ms);
 void rgb_led_status_report_internal_fault(void);
 
 #endif

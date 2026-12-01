@@ -28,6 +28,10 @@ DEFS := \
   -DLV_CONF_INCLUDE_SIMPLE \
   -DLV_LVGL_H_INCLUDE_SIMPLE
 
+# A short printable build identity is returned to the host on request.
+RRC_BUILD_ID ?= unknown;mode=unspecified
+DEFS += -DRRC_BUILD_ID='"$(RRC_BUILD_ID)"'
+
 ifeq ($(STARTUP_DIAGNOSTICS),1)
 DEFS += -DSTARTUP_DIAGNOSTICS
 endif
@@ -40,12 +44,20 @@ endif
 # Autonomous RGB2 status indication is on in normal builds. The one-shot
 # hardware test takes precedence when explicitly requested.
 RGB_STATUS_LED ?= 1
+RGB_HOST_PRESENCE_TIMEOUT_MS ?= 2000
+RGB_DIAGNOSTIC_OVERRIDE_MS ?= 5000
+RGB_FINAL_SHUTDOWN_GRACE_MS ?= 2000
 ifeq ($(RGB_HARDWARE_TEST),1)
 DEFS += -DRGB_LED_ENABLED -DRGB_HARDWARE_TEST
-C_SOURCES += Hiwonder/Peripherals/rgb_led.c
+C_SOURCES += Hiwonder/Peripherals/rgb_led.c \
+  Hiwonder/Peripherals/rgb_status_logic.c
 else ifeq ($(RGB_STATUS_LED),1)
-DEFS += -DRGB_LED_ENABLED -DRGB_STATUS_LED
-C_SOURCES += Hiwonder/Peripherals/rgb_led.c
+DEFS += -DRGB_LED_ENABLED -DRGB_STATUS_LED \
+  -DRGB_HOST_PRESENCE_TIMEOUT_MS=$(RGB_HOST_PRESENCE_TIMEOUT_MS) \
+  -DRGB_DIAGNOSTIC_OVERRIDE_MS=$(RGB_DIAGNOSTIC_OVERRIDE_MS) \
+  -DRGB_FINAL_SHUTDOWN_GRACE_MS=$(RGB_FINAL_SHUTDOWN_GRACE_MS)
+C_SOURCES += Hiwonder/Peripherals/rgb_led.c \
+  Hiwonder/Peripherals/rgb_status_logic.c
 endif
 
 # Diagnostic build: blink the system LED from a dedicated RTOS task.
@@ -148,6 +160,11 @@ test:
 	  tests/test_battery_shutdown.c Hiwonder/Peripherals/battery_shutdown.c \
 	  -o /tmp/rrc_fixed_tests/test_battery_shutdown
 	/tmp/rrc_fixed_tests/test_battery_shutdown
+	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -I Hiwonder/Peripherals \
+	  tests/test_rgb_status.c Hiwonder/Peripherals/rgb_status_logic.c \
+	  Hiwonder/Peripherals/motor_watchdog.c \
+	  -o /tmp/rrc_fixed_tests/test_rgb_status
+	/tmp/rrc_fixed_tests/test_rgb_status
 
 clean:
 	rm -rf $(BUILD_DIR)

@@ -6,6 +6,7 @@ Examples:
   battery_diag.py --port /dev/ttyUSB0 status
   battery_diag.py --port /dev/ttyUSB0 motor 0 0.5
   battery_diag.py --port /dev/ttyUSB0 stop
+  battery_diag.py --port /dev/ttyUSB0 diag rgb-status autonomous
 
 Requires pyserial. ``voltage`` requires a firmware build with
 BATTERY_SHUTDOWN_DIAGNOSTIC=1. It changes only the voltage used by the battery
@@ -20,7 +21,16 @@ import time
 
 
 FUNC_SYS = 0x00
+FUNC_LED = 0x01
 FUNC_MOTOR = 0x03
+
+LED_RGB1_DEVICE = 0x02
+LED_RGB1_SEMANTIC_STATUS = 0x02
+RGB1_STATUS_IDS = {
+    "initializing": 0x00,
+    "idle": 0x01,
+    "autonomous": 0x02,
+}
 
 MOTOR_SINGLE = 0x00
 MOTOR_STOP_MULTI = 0x03
@@ -32,6 +42,8 @@ SYS_BATTERY_VOLTAGE = 0x04
 MOTOR_UVLO_STATUS_REPLY = 0x89
 MOTOR_SHUTDOWN_STATUS_REPLY = 0x8A
 MOTOR_DIAGNOSTIC_VOLTAGE_REPLY = 0x8B
+MOTOR_FIRMWARE_ID = 0x0C
+MOTOR_FIRMWARE_ID_REPLY = 0x8C
 
 
 def crc8_maxim(data):
@@ -114,12 +126,18 @@ def print_battery_status(packets):
     uvlo = None
     shutdown = None
     diagnostic_voltage = None
+    firmware_identity = None
 
     for function, payload in packets:
         if function == FUNC_SYS and len(payload) == 3 and payload[0] == SYS_BATTERY_VOLTAGE:
             battery_mv = struct.unpack_from("<H", payload, 1)[0]
         elif function == FUNC_MOTOR and payload:
-            if payload[0] == MOTOR_UVLO_STATUS_REPLY and len(payload) == 12:
+            if payload[0] == MOTOR_FIRMWARE_ID_REPLY and 2 <= len(payload) <= 64:
+                try:
+                    firmware_identity = payload[1:].decode("ascii")
+                except UnicodeDecodeError:
+                    firmware_identity = "invalid non-ASCII reply"
+            elif payload[0] == MOTOR_UVLO_STATUS_REPLY and len(payload) == 12:
                 uvlo = {
                     "accepted": payload[1],
                     "threshold_mv": struct.unpack_from("<H", payload, 2)[0],
@@ -143,6 +161,11 @@ def print_battery_status(packets):
                     "enabled": payload[2],
                     "millivolts": struct.unpack_from("<H", payload, 3)[0],
                 }
+
+    if firmware_identity is None:
+        print("RRC firmware identity: no 0x8C reply (older firmware may not support it)")
+    else:
+        print(f"RRC firmware identity: {firmware_identity}")
 
     if battery_mv is None:
         print("Battery telemetry: no SYS battery packet received")
@@ -213,10 +236,15 @@ def run_command(port, args):
         port.send(FUNC_MOTOR, bytes((MOTOR_STOP_MULTI, 0x0F)))
         print("Sent hard STOP for motors 0–3")
     elif args.command == "status":
+        port.send(FUNC_MOTOR, bytes((MOTOR_FIRMWARE_ID,)))
         port.send(FUNC_MOTOR, bytes((MOTOR_UVLO_STATUS,)))
         port.send(FUNC_MOTOR, bytes((MOTOR_SHUTDOWN_STATUS,)))
         port.send(FUNC_MOTOR, bytes((MOTOR_DIAGNOSTIC_VOLTAGE,)))
         print_battery_status(port.receive_until(args.timeout))
+    elif args.command == "diag" and args.diag_command == "rgb-status":
+        state_id = RGB1_STATUS_IDS[args.state]
+        port.send(FUNC_LED, bytes((LED_RGB1_DEVICE, LED_RGB1_SEMANTIC_STATUS, state_id)))
+        print(f"Sent RGB1 semantic status: {args.state}")
 
 
 def main():
@@ -240,6 +268,12 @@ def main():
 
     commands.add_parser("stop", help="hard-stop all four motors")
     commands.add_parser("status", help="query battery and protection telemetry")
+
+    diag = commands.add_parser("diag", help="firmware diagnostics")
+    diag_commands = diag.add_subparsers(dest="diag_command", required=True)
+    rgb_status = diag_commands.add_parser("rgb-status", help="set RGB1 semantic status")
+    rgb_status.add_argument("state", choices=RGB1_STATUS_IDS,
+                            help="initializing, idle, or autonomous")
 
     args = parser.parse_args()
     if args.baud <= 0 or args.timeout <= 0:
