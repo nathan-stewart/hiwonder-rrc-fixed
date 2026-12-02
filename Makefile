@@ -165,6 +165,10 @@ test:
 	  Hiwonder/Peripherals/motor_watchdog.c \
 	  -o /tmp/rrc_fixed_tests/test_rgb_status
 	/tmp/rrc_fixed_tests/test_rgb_status
+	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -Wno-unused-parameter -I tests/stubs \
+	  -I Hiwonder/Misc -I Hiwonder/Portings \
+	  tests/test_packet_rx_recovery.c -o /tmp/rrc_fixed_tests/test_packet_rx_recovery
+	/tmp/rrc_fixed_tests/test_packet_rx_recovery
 
 clean:
 	rm -rf $(BUILD_DIR)

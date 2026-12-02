@@ -121,14 +121,28 @@ static uint8_t flash(uint32_t now_ms, uint32_t started_ms, uint16_t period_ms,
     return ((uint32_t)(now_ms - started_ms) % period_ms) < on_ms;
 }
 
+static uint32_t smoothstep_q15(uint32_t t)
+{
+    uint64_t t2 = ((uint64_t)t * t) >> 15;
+    return (uint32_t)((t2 * (98304u - 2u * t)) >> 15);
+}
+
 static uint8_t breathing_level(uint32_t now_ms)
 {
-    uint32_t phase = now_ms % 4000u;
-    uint32_t x_ms = phase <= 2000u ? phase : 4000u - phase;
-    uint32_t t = (x_ms * 32768u) / 2000u;
-    uint64_t t2 = ((uint64_t)t * t) >> 15;
-    uint64_t smooth_q15 = (t2 * (98304u - 2u * t)) >> 15;
-    return (uint8_t)((smooth_q15 * RGB_STATUS_BRIGHTNESS + 16384u) >> 15);
+    uint32_t phase = now_ms % 2000u;
+    uint32_t envelope_q15;
+
+    if(phase < 500u) {
+        uint32_t t = (phase * 32768u) / 500u;
+        envelope_q15 = smoothstep_q15(t);
+    } else if(phase < 1000u) {
+        uint32_t t = ((phase - 500u) * 32768u) / 500u;
+        envelope_q15 = 32768u - smoothstep_q15(t);
+    } else {
+        return 0u;
+    }
+
+    return (uint8_t)((envelope_q15 * RGB_STATUS_BRIGHTNESS + 16384u) >> 15);
 }
 
 RGBStatusColor rgb_status_logic_render(RGBStatusLogic *logic, uint32_t now_ms)

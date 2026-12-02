@@ -78,9 +78,15 @@ static void test_final_latch_and_explicit_startup_recovery(void)
     RGBStatusColor c = rgb_status_logic_render(&logic, 150u);
     assert(c.blue == 8u); /* configurable grace interval */
     c = rgb_status_logic_render(&logic, 2100u);
-    assert(c.red > 0u && c.red <= RGB_STATUS_BRIGHTNESS);
-    c = rgb_status_logic_render(&logic, 4100u);
-    assert(c.red == 0u); /* smooth fade reaches its low endpoint */
+    assert(c.red == 0u); /* one-second off interval near cycle end */
+    c = rgb_status_logic_render(&logic, 2200u);
+    assert(c.red == 0u); /* breathing starts at zero after grace */
+    c = rgb_status_logic_render(&logic, 2700u);
+    assert(c.red == RGB_STATUS_BRIGHTNESS); /* 500 ms fade-in peak */
+    c = rgb_status_logic_render(&logic, 3200u);
+    assert(c.red == 0u); /* 500 ms fade-out complete */
+    c = rgb_status_logic_render(&logic, 3700u);
+    assert(c.red == 0u); /* one-second fully-off interval */
     c = rgb_status_logic_render(&logic, 100800u);
     assert(c.red <= RGB_STATUS_BRIGHTNESS); /* LOC cannot clear final */
 
@@ -180,18 +186,27 @@ static void test_animation_timing_and_brightness_limits(void)
     const uint8_t final[] = { 2u, 2u, RGB_HOST_STATE_FINAL_SHUTDOWN, 0u, 0u };
     assert(rgb_status_logic_accept(&final_logic, final, sizeof(final), 0u));
     uint8_t prior = 0u;
-    for(uint32_t now = 0u; now <= 2000u; now += 50u) {
+    for(uint32_t now = 0u; now <= 500u; now += 50u) {
         RGBStatusColor c = rgb_status_logic_render(&final_logic, now);
         assert_brightness_limit(c);
         assert(c.red >= prior); /* fade in */
         prior = c.red;
     }
-    for(uint32_t now = 2050u; now <= 4000u; now += 50u) {
+    assert(prior == RGB_STATUS_BRIGHTNESS);
+    assert(rgb_status_logic_render(&final_logic, 250u).red >= 3u);
+    for(uint32_t now = 550u; now <= 1000u; now += 50u) {
         RGBStatusColor c = rgb_status_logic_render(&final_logic, now);
         assert_brightness_limit(c);
         assert(c.red <= prior); /* fade out */
         prior = c.red;
     }
+    assert(prior == 0u);
+    for(uint32_t now = 1000u; now < 2000u; now += 50u) {
+        RGBStatusColor c = rgb_status_logic_render(&final_logic, now);
+        assert(c.red == 0u && c.green == 0u && c.blue == 0u);
+    }
+    assert(rgb_status_logic_render(&final_logic, 2000u).red == 0u);
+    assert(rgb_status_logic_render(&final_logic, 2500u).red == RGB_STATUS_BRIGHTNESS);
 }
 
 int main(void)
