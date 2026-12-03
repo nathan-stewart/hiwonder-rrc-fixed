@@ -88,13 +88,13 @@ struct SerialServoControllerTypeDef {
 void serial_servo_controller_object_init(SerialServoControllerTypeDef *self);
 void serial_servo_set_id(SerialServoControllerTypeDef *self, uint32_t old_id, uint32_t new_id);
 int serial_servo_read_id(SerialServoControllerTypeDef *self, uint32_t servo_id, uint8_t *ret_servo_id);
-void serial_servo_set_position(SerialServoControllerTypeDef *self, uint32_t servo_id, int position, uint32_t duration);
+int serial_servo_set_position(SerialServoControllerTypeDef *self, uint32_t servo_id, int position, uint32_t duration);
 int serial_servo_read_position(SerialServoControllerTypeDef *self, uint32_t servo_id, int16_t *position);
-void serial_servo_stop(SerialServoControllerTypeDef *self, uint32_t servo_id);
+int serial_servo_stop(SerialServoControllerTypeDef *self, uint32_t servo_id);
 void serial_servo_set_deviation(SerialServoControllerTypeDef *self, uint32_t servo_id, int new_deviation);
 int serial_servo_read_deviation(SerialServoControllerTypeDef *self, uint32_t servo_id, int8_t *deviation);
 void serial_servo_save_deviation(SerialServoControllerTypeDef *self, uint32_t servo_id);
-void serial_servo_load_unload(SerialServoControllerTypeDef *self, uint32_t servo_id, uint32_t load);
+int serial_servo_load_unload(SerialServoControllerTypeDef *self, uint32_t servo_id, uint32_t load);
 void serial_servo_set_angle_limit(SerialServoControllerTypeDef *self, uint32_t servo_id, uint32_t limit_l, uint32_t limit_h);
 int serial_servo_read_angle_limit(SerialServoControllerTypeDef *self, uint32_t servo_id, uint16_t limit[2]);
 void serial_servo_set_temp_limit(SerialServoControllerTypeDef *self, uint32_t servo_id, uint32_t limit);
@@ -112,6 +112,31 @@ static inline uint8_t serial_servo_checksum(const uint8_t buf[])
         temp += buf[i];
     }
     return (uint8_t)(~temp);
+}
+
+/* Search captured raw bytes instead of feeding a state machine that assumes
+   the first 0x55 pair is a frame. Rechecking from each offset preserves an
+   overlapping 0x55 0x55 header after a malformed candidate. */
+static inline int serial_servo_find_valid_frame(const uint8_t *raw, uint32_t raw_len,
+                                                 uint32_t *frame_offset,
+                                                 uint32_t *frame_size)
+{
+    for(uint32_t offset = 0; offset + 1u < raw_len; ++offset) {
+        if(raw[offset] != SERIAL_SERVO_FRAME_HEADER ||
+           raw[offset + 1u] != SERIAL_SERVO_FRAME_HEADER) continue;
+        if(offset + 4u > raw_len) continue;
+        uint8_t length = raw[offset + 3u];
+        if(length < 3u || length > 7u) continue;
+        uint32_t size = (uint32_t)length + 3u;
+        if(offset + size > raw_len) continue;
+        uint16_t sum = 0u;
+        for(uint32_t i = offset + 2u; i < offset + size - 1u; ++i) sum += raw[i];
+        if((uint8_t)(~sum) != raw[offset + size - 1u]) continue;
+        *frame_offset = offset;
+        *frame_size = size;
+        return 1;
+    }
+    return 0;
 }
 
 static inline int serial_servo_rx_handler(SerialServoControllerTypeDef *self, uint8_t rx_byte)

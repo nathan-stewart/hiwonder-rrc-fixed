@@ -274,6 +274,7 @@ C_SOURCES := \
   Hiwonder/System/gui_handle.c \
   Hiwonder/System/gampad_handle.c \
   Hiwonder/System/app.c \
+  Hiwonder/System/packet_servo_handle.c \
   Hiwonder/System/packet_handle.c \
   Hiwonder/System/oled_handle.c
 

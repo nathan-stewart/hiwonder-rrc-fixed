@@ -109,3 +109,186 @@ the Cortex-M firmware image.
 Native logic tests can be run with `make test`; the firmware image is built
 with `make`.
 
+# RRC Lite HTS-35H bus servo
+
+## Hardware and ownership
+
+P1/P2 `SERVO_SIGNAL` reaches STM32F407 `PC12` through Q1. Use the servo bus
+power pins at `VIN`; the HTS-35H requires 9–12.6 V and its stall current is
+listed as 3 A, so provide a suitable supply and keep the mechanism unloaded
+for first power-up. PC12 is `UART5_TX` (the schematic `UART6_TX` label is
+misleading). UART5 is also the SBUS receiver: SBUS uses PD2 at 100 kbaud,
+9-bit/even parity/2 stop bits. Servo operations briefly pause SBUS DMA, switch
+UART5 to 115200 8N1 half-duplex on PC12, then restore SBUS. During a servo
+transaction SBUS frames may be missed. USART6 on PC6/PC7 is retained for its
+existing board configuration and is not the P1/P2 servo signal path.
+
+The servo protocol is Hiwonder's `0x55 0x55` packet protocol, checksum
+`~sum(ID..last-argument)`, at 115200 baud. Position, voltage, and temperature
+read commands are 28, 27, and 26; move-time write is command 1. HTS-35H
+manufacturer specifications list a 0–1000 position scale over 0–240 degrees,
+with voltage in millivolts and temperature in Celsius. Servo ID is configurable
+(0–253); do not assume an ID. Sources: [HTS-35H specifications](https://www.hiwonder.com/products/hts-35h),
+[Hiwonder bus servo controller documentation](https://wiki.hiwonder.com/projects/Bus-Servo-Controller/en/latest/docs/1.Bus_Servo_Controller_User_Manual.html).
+
+## Diagnostic and acceptance procedure
+
+`tools/servo_diag.py` uses the RRC host packet serial connection (default
+1,000,000 baud) and defaults to `/dev/serial/by-id/usb-1a86_USB_Single_Serial_5AE2006544-if00`.
+It acquires an exclusive serial-port lock. Stop tank bringup, including
+`tank_rrc` and `rrcmon`, before running diagnostics. Competing readers can
+steal replies, while competing writers can interleave requests. The ROS driver
+and project serial utilities request the same lock so simultaneous access
+fails visibly.
+Install `pyserial`, connect the host serial adapter to the RRC host port, and
+first retrieve the last transaction diagnostics:
+
+```sh
+python3 tools/servo_diag.py diagnostics
+```
+
+The diagnostic query itself does not access or change the servo. It reports
+UART and SBUS HAL statuses, UART5 and PC12 registers, transmitted and received
+bytes, transaction time, and the classified failure stage. For bounded,
+read-only ID discovery, broadcast ID read is available only when exactly one
+servo is attached; otherwise use a known bounded ID range:
+
+```sh
+python3 tools/servo_diag.py discover --method broadcast
+python3 tools/servo_diag.py discover --method scan --start 0 --end 15 --timeout 0.15
+```
+
+Use raw logging to see transmitted bytes and each received byte chunk before
+frame and CRC validation. The firmware command `firmware` prints the RRC build
+identity and checks that the diagnostic response is supported:
+
+```sh
+python3 tools/servo_diag.py --raw diagnostics
+python3 tools/servo_diag.py --raw firmware
+```
+
+The current packed snapshot is 95 bytes; its `0x8E` response payload is 96
+bytes, and the complete `AA 55` host frame is 101 bytes. The 8-bit host
+`data_length` field permits 255 payload bytes. `PacketRawFrame` reserves 257
+bytes for data plus checksum; `packet_serialize` allocates 102 bytes for this
+reply; DMA transmits 101 bytes. The firmware's 64-byte `PACKET_PARSE_BUFFER_SIZE`
+is only a streaming chunk size: parser state persists across chunks. The host
+reader accepts the full 8-bit length and now preserves partial reads and
+asynchronous telemetry while searching for the expected response.
+
+Hiwonder documents broadcast ID read as command 14 to ID 254 and cautions that
+multiple attached servos can contend on the reply ([protocol details](https://wiki.hiwonder.com/projects/ROS-Robot-Control-Board/en/latest/docs/3_RosRobot_Controller_Program_Analysis.html)).
+After discovery, read telemetry with the confirmed ID:
+
+```sh
+read -r -p "Enter the ID confirmed by discovery or configuration: " SERVO_ID
+python3 tools/servo_diag.py --id "$SERVO_ID" position
+python3 tools/servo_diag.py --id "$SERVO_ID" voltage
+python3 tools/servo_diag.py --id "$SERVO_ID" temperature
+```
+
+For initial hardware validation, do not issue a move. Confirm wiring, bus
+voltage, response ID, and reported telemetry first. For a later controlled
+motion check, secure the chassis/linkage, clear the travel area, confirm the
+mechanism's safe range, and explicitly select a conservative target and
+duration, for example `python3 tools/servo_diag.py --id "$SERVO_ID" move 500 1000`.
+The utility waits for a tagged firmware acknowledgment reporting command
+acceptance, UART transmit-complete status, and UART transaction cleanup status.
+That acknowledgment does not confirm physical movement; read position again
+to verify the servo response. The utility never probes IDs and never sends a
+movement command during startup. Motor control, battery protection,
+watchdogs, and normal telemetry paths are unchanged.
+
+The standalone interface also exposes explicit torque, stop, torque-state,
+and position-limit operations. The `move` command is restricted to the
+provisional mechanically aligned envelope of 0–600 raw counts. No torque
+operation is issued automatically:
+
+```sh
+python3 tools/servo_diag.py --id "$SERVO_ID" torque-state
+python3 tools/servo_diag.py --id "$SERVO_ID" limits
+python3 tools/servo_diag.py --id "$SERVO_ID" torque disable
+python3 tools/servo_diag.py --id "$SERVO_ID" torque enable
+python3 tools/servo_diag.py --id "$SERVO_ID" stop
+```
+
+### Controlled torque and gravity bench procedure
+
+Secure the linkage with a physical support that can catch the full assembly
+before disabling torque. Keep hands clear of pinch points, keep the servo
+powered, and have an accessible way to remove servo power. Do not rely on the
+servo, friction, or software to support a gravity-loaded mechanism.
+
+1. With the assembly supported and clear, record `torque-state` and `position`.
+2. Run `torque disable`. Note whether the holding whine stops. While torque is
+   disabled, query `torque-state` and `position` again to verify both readbacks.
+3. Keep the support in place and observe whether position feedback drifts and
+   whether the assembly settles or moves under gravity. Record position over
+   time; do not leave the mechanism unsupported.
+4. Before `torque enable`, restrain the assembly, clear the motion path, and
+   keep hands clear. Re-enabling may drive toward the servo's retained target
+   and can cause unexpected motion. Observe motion from outside the hazard area
+   and stop the trial if travel is unsafe.
+5. Recheck `torque-state` and `position`. Treat acknowledgment as confirmation
+   of the UART transaction only, not proof of the servo's physical state.
+
+These checks establish whether feedback remains available without torque, the
+whine stops, the mechanism holds position, and torque re-enable returns toward
+the prior target. They require an operator-controlled powered bench test; none
+is run automatically by the utility.
+
+## Hardware bring-up checkpoint
+
+The following results are from the RRC Lite bench servo, ID 1. UART5 half-
+duplex communication on PC12 through the P1/P2 bus connectors is confirmed.
+UART5 is dynamically shared with SBUS: SBUS reception is paused for each servo
+transaction and restored afterward. Normal SBUS frames can be missed during a
+transaction. Typical read latency is 2 ms and typical write latency is 1 ms.
+
+ID discovery, position, voltage, temperature, timed movement, and subsequent
+position feedback have succeeded. A historical timed command to target 693
+changed feedback from 683 to 692; this preceded mechanical alignment and the
+current 0–600 command envelope. Movement is initiated only by an explicit
+command. Host write acknowledgments report firmware acceptance, UART transmit
+completion, and transaction cleanup; UART5 diagnostics retain the last
+transaction. Exclusive host serial ownership prevents project tools from
+silently sharing the device stream.
+
+### Provisional mechanical calibration
+
+| Reference | Raw position | Observation |
+| --- | ---: | --- |
+| Minimum | 0 | Lower end of the provisional operating envelope |
+| Horizontal | 225 | Scanner is approximately horizontal |
+| Maximum | 600 | Scanner is approximately vertical |
+
+The nominal scale is 0.24 degrees per count, and increasing position raises
+the scanner. This is provisional mechanical calibration, not a persistent
+servo limit configuration. The standalone move utility enforces 0–600 counts.
+
+Torque enable, torque disable, and disabled-state readback have succeeded.
+Position feedback remains available with torque disabled. In the tested
+horizontal assembly, the scanner retained its position without active torque
+and showed substantial resistance to backdriving. An audible holding whine is
+present while actively holding; the effect of disabling torque on that whine
+has not been recorded as a separate result.
+
+### Open and unverified items
+
+- The source of the extra leading `0x55` byte seen before otherwise valid
+  overlapping servo response headers remains unknown. The receive parser
+  resynchronizes across the overlap.
+- PC12 push-pull versus open-drain operation has not been characterized.
+- Sustained polling reliability under normal ROS operation has not been
+  established; use exclusive ownership and stop tank bringup for standalone
+  diagnostics.
+- Passive holding under full sensor load and during chassis movement is
+  unverified.
+- Torque re-enable behavior after externally repositioning the assembly is
+  unverified and may cause motion toward the servo's retained target.
+- Stop movement and reading configured servo position limits are implemented
+  but have not been explicitly hardware-validated.
+- Automatic torque management remains undecided. Initialization sends no
+  torque or movement command.
+
+Host-only protocol checks: `python3 -m unittest tools/test_servo_diag.py`.

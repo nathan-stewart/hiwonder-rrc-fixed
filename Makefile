@@ -169,6 +169,12 @@ test:
 	  -I Hiwonder/Misc -I Hiwonder/Portings \
 	  tests/test_packet_rx_recovery.c -o /tmp/rrc_fixed_tests/test_packet_rx_recovery
 	/tmp/rrc_fixed_tests/test_packet_rx_recovery
+	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -Wno-unused-parameter -I tests/stubs \
+	  -I Hiwonder/Misc -I Hiwonder/Portings -I Hiwonder/System -I Hiwonder/Peripherals \
+	  tests/test_packet_servo_dispatch.c Hiwonder/Misc/packet.c Hiwonder/Misc/checksum.c \
+	  Hiwonder/System/packet_servo_handle.c Hiwonder/Peripherals/serial_servo.c \
+	  -o /tmp/rrc_fixed_tests/test_packet_servo_dispatch
+	/tmp/rrc_fixed_tests/test_packet_servo_dispatch
 
 clean:
 	rm -rf $(BUILD_DIR)

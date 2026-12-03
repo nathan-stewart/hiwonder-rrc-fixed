@@ -25,6 +25,7 @@
 /* USER CODE END 0 */
 
 UART_HandleTypeDef huart5;
+uint8_t uart5_initial_init_status = 0xFFu;
 UART_HandleTypeDef huart1;
 UART_HandleTypeDef huart2;
 UART_HandleTypeDef huart3;
@@ -56,7 +57,8 @@ void MX_UART5_Init(void)
   huart5.Init.Mode = UART_MODE_RX;
   huart5.Init.HwFlowCtl = UART_HWCONTROL_NONE;
   huart5.Init.OverSampling = UART_OVERSAMPLING_16;
-  if (HAL_UART_Init(&huart5) != HAL_OK)
+  uart5_initial_init_status = (uint8_t)HAL_UART_Init(&huart5);
+  if (uart5_initial_init_status != HAL_OK)
   {
     Error_Handler();
   }

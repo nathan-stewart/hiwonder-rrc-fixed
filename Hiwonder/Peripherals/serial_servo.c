@@ -56,17 +56,18 @@ int serial_servo_read_id(SerialServoControllerTypeDef *self, uint32_t servo_id, 
     return -1;
 }
 
-void serial_servo_set_position(SerialServoControllerTypeDef *self, uint32_t servo_id, int position, uint32_t duration)
+int serial_servo_set_position(SerialServoControllerTypeDef *self, uint32_t servo_id, int position, uint32_t duration)
 {
+    if(self == NULL || self->serial_write_and_read == NULL || servo_id > 253u ||
+       position < 0 || position > 1000 || duration > 65535u) return -1;
     SerialServoCmdTypeDef frame;
-    position = position > 1000 ? 1000 : position;
     cmd_frame_init(&frame, servo_id, SERIAL_SERVO_MOVE_TIME_WRITE);
     frame.elements.args[0] = GET_LOW_BYTE(position);
     frame.elements.args[1] = GET_HIGH_BYTE(position);
     frame.elements.args[2] = GET_LOW_BYTE(duration);
     frame.elements.args[3] = GET_HIGH_BYTE(duration);
     cmd_frame_complete(&frame, 4);
-    self->serial_write_and_read(self, &frame, true);
+    return self->serial_write_and_read(self, &frame, true);
 }
 
 int serial_servo_read_position(SerialServoControllerTypeDef *self, uint32_t servo_id, int16_t *position)
@@ -81,12 +82,13 @@ int serial_servo_read_position(SerialServoControllerTypeDef *self, uint32_t serv
     return -1;
 }
 
-void serial_servo_stop(SerialServoControllerTypeDef *self, uint32_t servo_id)
+int serial_servo_stop(SerialServoControllerTypeDef *self, uint32_t servo_id)
 {
+    if(self == NULL || self->serial_write_and_read == NULL || servo_id > 253u) return -1;
     SerialServoCmdTypeDef frame;
     cmd_frame_init(&frame, servo_id, SERIAL_SERVO_MOVE_STOP);
     cmd_frame_complete(&frame, 0);
-    self->serial_write_and_read(self, &frame, true);
+    return self->serial_write_and_read(self, &frame, true);
 }
 
 void serial_servo_set_deviation(SerialServoControllerTypeDef *self, uint32_t servo_id, int new_deviation)
@@ -118,13 +120,14 @@ void serial_servo_save_deviation(SerialServoControllerTypeDef *self, uint32_t se
     self->serial_write_and_read(self, &frame, true);
 }
 
-void serial_servo_load_unload(SerialServoControllerTypeDef *self, uint32_t servo_id, uint32_t load)
+int serial_servo_load_unload(SerialServoControllerTypeDef *self, uint32_t servo_id, uint32_t load)
 {
+    if(self == NULL || self->serial_write_and_read == NULL || servo_id > 253u || load > 1u) return -1;
     SerialServoCmdTypeDef frame;
     cmd_frame_init(&frame, servo_id, SERIAL_SERVO_LOAD_OR_UNLOAD_WRITE);
     frame.elements.args[0] = load;
     cmd_frame_complete(&frame, 1);
-    self->serial_write_and_read(self, &frame, true);
+    return self->serial_write_and_read(self, &frame, true);
 }
 
 void serial_servo_set_angle_limit(SerialServoControllerTypeDef *self, uint32_t servo_id, uint32_t limit_l, uint32_t limit_h)
