@@ -1,7 +1,7 @@
 #ifndef __GLOBAL_CONF_H
 #define __GLOBAL_CONF_H
 
-#define ENABLE_IMU  1                     /* Whether IMU task is enabled */
+#define ENABLE_IMU  0                     /* RRC onboard IMU task is deferred */
 #define ENABLE_LVGL 0                     /* Whether LVGL task is enabled */
 #define ENABLE_SBUS 1                     /* Whether SBUS task is enabled */
 #define ENABLE_BLUETOOTH                1 /* Whether Bluetooth is enabled */
