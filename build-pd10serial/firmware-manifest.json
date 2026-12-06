@@ -1,0 +1,10 @@
+{
+  "binary": "RosRobotControllerM4_leddiag.bin",
+  "built_utc": "2026-12-06T01:40:00+00:00",
+  "configuration": "diagnostic",
+  "dirty": true,
+  "git_commit": "2eceafe775a2edd7caccdb416fb1bf82e1bae5fc",
+  "schema": 1,
+  "sha256": "b5e31a6c292944ce51485bb1eab4410765020fec3591b1816131c7573baead62",
+  "target_architecture": "arm-none-eabi / Cortex-M4"
+}

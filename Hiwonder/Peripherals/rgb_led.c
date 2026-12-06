@@ -3,6 +3,7 @@
 #include "cmsis_os2.h"
 #include "spi.h"
 #include "global.h"
+#include "discrete_leds.h"
 
 #include <string.h>
 
@@ -74,6 +75,17 @@ HAL_StatusTypeDef rgb_led_set_color(uint8_t led, uint8_t red, uint8_t green,
                                    uint8_t blue)
 {
     if(led >= RGB_LED_COUNT) return HAL_ERROR;
+    if(red != 0u || green != 0u || blue != 0u) {
+        uint32_t now_ms = HAL_GetTick();
+        if(battery_shutdown_mode_get() ==
+           BATTERY_SHUTDOWN_BATTERY_PROTECTION) return HAL_OK;
+        uint32_t primask = __get_PRIMASK();
+        __disable_irq();
+        uint8_t terminal = rgb_status_logic_final_display_complete(
+            &rgb1_status, now_ms);
+        __set_PRIMASK(primask);
+        if(terminal) return HAL_OK;
+    }
     if(colors[led][0] == red && colors[led][1] == green &&
        colors[led][2] == blue) return rgb_led_flush();
     colors[led][0] = red;
@@ -198,44 +210,54 @@ uint8_t rgb_led_status_accept_host_payload(const uint8_t *payload,
 {
     uint32_t primask = __get_PRIMASK();
     __disable_irq();
-    uint8_t accepted = rgb_status_logic_accept(&rgb1_status, payload,
-                                               length, now_ms);
+    uint8_t battery_protection = battery_shutdown_mode_get() ==
+        BATTERY_SHUTDOWN_BATTERY_PROTECTION;
+    uint8_t accepted = rgb_status_logic_accept_protected(
+        &rgb1_status, payload, length, now_ms, battery_protection);
     __set_PRIMASK(primask);
     return accepted;
 }
 
 void rgb_led_status_service(uint32_t now_ms)
 {
-    uint8_t red = 0u;
-    uint8_t green = 0u;
-    uint8_t blue = 0u;
+    uint8_t led2_slots = 0u;
+    uint8_t led3_slots = 0u;
     RGBStatusLogic rgb1_snapshot;
     uint32_t primask = __get_PRIMASK();
     __disable_irq();
     rgb1_snapshot = rgb1_status;
     __set_PRIMASK(primask);
 
-    RGBStatusColor rgb1 = rgb_status_logic_render(&rgb1_snapshot, now_ms);
-    (void)rgb_led_set_color(0u, rgb1.red, rgb1.green, rgb1.blue);
     BatteryShutdownMode battery_mode = battery_shutdown_mode_get();
-
-    if(battery_mode == BATTERY_SHUTDOWN_BATTERY_PROTECTION) {
-        red = RGB_STATUS_LEVEL;
-    } else if(status_internal_fault) {
-        if((now_ms % 500u) < 250u) red = RGB_STATUS_LEVEL;
-    } else if(battery_shutdown_test_voltage_enabled()) {
-        /* A short blue pulse once per second marks diagnostic injection. */
-        if((now_ms % 1000u) < 100u) blue = RGB_STATUS_LEVEL;
-    } else if(battery_shutdown_undervoltage_pending()) {
-        red = RGB_STATUS_LEVEL;
-        green = 3u;
-    } else if(!status_ready) {
-        blue = RGB_STATUS_LEVEL;
-    } else {
-        green = RGB_STATUS_LEVEL;
-    }
-
-    /* RGB2's existing controller and protection indication is unchanged. */
-    (void)rgb_led_set_color(1u, red, green, blue);
+    uint8_t protected = battery_mode == BATTERY_SHUTDOWN_BATTERY_PROTECTION;
+    RGBStatusColor rgb1;
+    RGBStatusColor rgb2;
+    rgb_status_logic_render_rgb_pixels(&rgb1_snapshot, now_ms, status_ready,
+        battery_shutdown_undervoltage_pending(),
+        battery_shutdown_test_voltage_enabled(), status_internal_fault,
+        protected, &rgb1, &rgb2);
+    rgb_status_logic_render_discrete(&rgb1_snapshot, now_ms, protected,
+        battery_shutdown_protection_started_get(), &led2_slots, &led3_slots);
+    (void)rgb_led_set_color(0u, rgb1.red, rgb1.green, rgb1.blue);
+    (void)rgb_led_set_color(1u, rgb2.red, rgb2.green, rgb2.blue);
+    discrete_leds_set_slots(led2_slots, led3_slots);
     (void)rgb_led_flush();
 }
+
+#ifdef PD10_PD11_HOST_DIAGNOSTIC
+void rgb_led_diagnostic_snapshot(uint32_t now_ms,
+                                 RGBLedDiagnosticSnapshot *snapshot)
+{
+    if(snapshot == NULL) return;
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    snapshot->host_state = rgb1_status.state;
+    snapshot->host_seen = rgb1_status.host_seen;
+    snapshot->final_latched = rgb1_status.final_latched;
+    snapshot->final_complete = rgb_status_logic_final_display_complete(
+        &rgb1_status, now_ms);
+    snapshot->final_started_ms = rgb1_status.final_started_ms;
+    snapshot->final_grace_ms = rgb1_status.final_grace_ms;
+    __set_PRIMASK(primask);
+}
+#endif

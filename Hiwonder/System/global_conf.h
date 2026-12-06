@@ -13,9 +13,7 @@
 
 #define KEY1_PUSHED_LEVEL 0
 #define KEY2_PUSHED_LEVEL 0
-#define LED_SYS_LEVEL_ON  0
 
-#define LED_TASK_PERIOD     30u /* LED state refresh interval */
 #define BUZZER_TASK_PERIOD  30u /* Buzzer state refresh interval */
 #define BUTTON_TASK_PERIOD  30u /* On-board button scan interval */
 #define BATTERY_TASK_PERIOD 50u /* Battery measurement interval */

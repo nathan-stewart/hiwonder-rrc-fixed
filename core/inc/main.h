@@ -66,8 +66,10 @@ void Error_Handler(void);
 #define SERIAL_SERVO_RX_EN_GPIO_Port GPIOE
 #define TIM1_CH1_Pin GPIO_PIN_9
 #define TIM1_CH1_GPIO_Port GPIOE
-#define LED_SYS_Pin GPIO_PIN_10
-#define LED_SYS_GPIO_Port GPIOD
+#define SHUTDOWN_LED2_Pin GPIO_PIN_10
+#define SHUTDOWN_LED2_GPIO_Port GPIOD
+#define SHUTDOWN_LED3_Pin GPIO_PIN_11
+#define SHUTDOWN_LED3_GPIO_Port GPIOD
 #define TIM1_CH2_Pin GPIO_PIN_11
 #define TIM1_CH2_GPIO_Port GPIOE
 #define TIM1_CH3_Pin GPIO_PIN_13
@@ -81,8 +83,6 @@ void Error_Handler(void);
 #define MASTER_TX_GPIO_Port GPIOD
 #define MASTER_RX_Pin GPIO_PIN_9
 #define MASTER_RX_GPIO_Port GPIOD
-#define LCD_BLK_Pin GPIO_PIN_11
-#define LCD_BLK_GPIO_Port GPIOD
 #define LCD_CS_Pin GPIO_PIN_12
 #define LCD_CS_GPIO_Port GPIOD
 #define LCD_DC_Pin GPIO_PIN_13

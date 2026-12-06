@@ -35,6 +35,7 @@
 #include "lwmem_porting.h"
 #include "log.h"
 #include "startup_diagnostics.h"
+#include "discrete_leds.h"
 #include <stdio.h>
 #ifdef RGB_LED_ENABLED
 #include "rgb_led.h"
@@ -367,6 +368,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
   /* USER CODE END Callback 0 */
   if (htim->Instance == TIM14) {
     HAL_IncTick();
+    discrete_leds_pwm_tick();
   }
   /* USER CODE BEGIN Callback 1 */
 

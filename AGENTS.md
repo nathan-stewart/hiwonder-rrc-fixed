@@ -17,12 +17,11 @@ Do not optimize for compatibility with the original Keil project or for upstream
   - PLLP = 2
   - PLLQ = 7
 - The original source incorrectly assumed an 8 MHz HSE in places.
-- Visible blue/system LED on this board is PD10, active low.
-- Original source labels LED_SYS as PE10; PE10 does not control the visible system LED on this board.
-- PD10 must be removed from the CubeMX-generated unused/analog GPIO mask when used as LED_SYS.
+- Discrete blue LEDs are active low: PD9=LED1, PD10=LED2, PD11=LED3.
+- PD9 is USART3 RX (`MASTER_RX`) and must remain unchanged; do not drive it as an output.
+- PD10 and PD11 are dedicated shutdown indicators. PD10 is not a heartbeat output, and PD11 is not an LCD backlight output.
 - PD3 is unconnected in the RRC Lite V1.0 schematic (STM32 U1 pin 84 has no off-chip net). It is not a motor enable, driver fault, switch, or hardware interlock. Configure it as an unused analog input with no pull, and do not use it to gate motor control. The former `MOTOR_ENABLE` source designation was incorrect.
-- PD9 is MASTER_RX. Do not drive it as a diagnostic output.
-- PD11-PD14 are LCD pins. Do not repurpose them casually.
+- The schematic labels PD11 as LED3. Do not restore the obsolete `LCD_BLK` designation.
 - USB serial bridge is separate from the STM32 and may stay enumerated even when the application firmware is dead.
 
 ## Build assumptions
@@ -39,6 +38,33 @@ After changes to path names, startup code, clock code, linker settings, or gener
 make clean
 make
 ```
+
+## Standard production and diagnostic artifacts
+
+From the project root, use `make firmware` for production firmware and
+`make firmware-diagnostic` for the separate diagnostic firmware artifact.
+The diagnostic image enables the supported battery, servo, and PD10/PD11 LED
+serial diagnostics. Production excludes those diagnostic interfaces. Do not
+gate supported diagnostic features behind undocumented environment variables
+or require operators to manipulate compiler flags.
+
+Use `make flash` to flash the production artifact and `make flash-diagnostic`
+to flash the diagnostic artifact. Each image has its own build directory and
+manifest; the flash target validates the manifest, mode, checksum, and
+capabilities before proceeding. Build and flash output must state the artifact
+path, mode, enabled diagnostic capabilities, and firmware identity. Flashing
+is a deliberate operator action and must never happen as part of a build.
+
+The standard PD10/PD11 investigation workflow is:
+
+```sh
+make firmware-diagnostic
+make flash-diagnostic
+```
+
+After flashing, use `led_diag.py status` before overriding outputs, then the
+documented `set` and `release` commands. Diagnostic flashing leaves the host
+robot service stopped so the serial diagnostic interface can own the port.
 
 ## Flashing
 
@@ -106,9 +132,8 @@ The GCC firmware now:
 - builds
 - flashes
 - runs with the corrected 16 MHz HSE configuration
-- uses PD10 as the real blue/system LED
-- fast-blinks PD10 during startup
-- switches to a slower blink once normal application startup completes
+- initializes PD10/PD11 off and reserves them for terminal indicators in production
+- uses the PA7 RGB pixels for normal status, including pulsed green heartbeats
 - runs the FreeRTOS scheduler and application task
 - emits normal battery/system telemetry over the 1,000,000 baud application UART
 - handles K1/K2 button events
@@ -151,7 +176,7 @@ The schematic investigation established that PD3 is unconnected and has no relat
 Do not assume any source pin mapping is correct merely because it exists in vendor-derived source. This board has already demonstrated stale vendor hardware assumptions, including:
 
 - 8 MHz HSE in source versus the actual 16 MHz crystal
-- PE10 system LED in source versus the actual PD10 LED
+- stale PE10 system LED mapping versus the schematic's PD9/PD10/PD11 discrete LEDs
 
 Before modifying motor behavior:
 
@@ -239,23 +264,13 @@ Do not depend on accidental serial-open behavior as the firmware update mechanis
 
 ## GPIO diagnostics
 
-Known-good diagnostic LED: PD10, active low.
+Known discrete LED outputs: PD10/LED2 and PD11/LED3, both active low. PD9/LED1
+is shared with USART3 RX and is not available as an output.
 
-Direct register sequence:
-
-```c
-RCC->AHB1ENR |= RCC_AHB1ENR_GPIODEN;
-(void)RCC->AHB1ENR;
-
-GPIOD->MODER &= ~(3U << 20);
-GPIOD->MODER |=  (1U << 20);
-
-GPIOD->BSRR = (1U << 26);  /* PD10 low -> LED ON */
-```
-
-Use raw GPIO writes only for tightly scoped diagnostics.
-
-Prefer the normal LED_SYS abstraction for permanent code.
+Permanent output ownership is in `Hiwonder/Peripherals/discrete_leds.c`.
+Use its active-low mask API for diagnostics and shutdown indication rather than
+writing GPIOD directly. GPIO initialization sets both output latches high
+before switching PD10/PD11 to output mode.
 
 ## Source editing rules
 
@@ -264,7 +279,7 @@ Prefer the normal LED_SYS abstraction for permanent code.
 - Do not change behavior during naming/comment cleanup.
 - Preserve the current filename/path casing strategy.
 - Comments should be in English.
-- Do not regenerate CubeMX output blindly; it may restore incorrect assumptions such as PE10 for LED_SYS, PD10 as analog, or 8 MHz HSE.
+- Do not regenerate CubeMX output blindly; it may restore incorrect pin ownership, PD10/PD11 analog configuration, or 8 MHz HSE.
 - If .ioc metadata disagrees with proven hardware, update the metadata rather than trusting it.
 - Avoid unrelated formatting churn in debugging commits.
 - Do not rewrite architecture while trying to isolate one hardware/control-path fault.
@@ -286,10 +301,9 @@ When instrumentation is necessary:
 Known-good observable progression:
 
 ```text
-PD10 startup blink
+PD10/PD11 remain off during ordinary startup
 -> scheduler starts
--> app task runs
--> PD10 slow running blink
+-> app task runs and RGB2 heartbeat begins
 -> button timer runs / button chirps
 -> packet TX runs / battery telemetry appears
 -> motor packet parsing

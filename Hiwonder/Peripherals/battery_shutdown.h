@@ -27,6 +27,7 @@ typedef struct {
     BatteryShutdownReason reason;
     uint32_t below_since_ms;
     uint32_t shutdown_started_ms;
+    uint32_t protection_started_ms;
     uint8_t below_timing;
     uint8_t monitor_ready;
     uint8_t motor_lockout;
@@ -65,6 +66,8 @@ uint8_t battery_shutdown_update(BatteryShutdownStateTypeDef *state,
 uint32_t battery_shutdown_remaining_ms(const BatteryShutdownStateTypeDef *state,
                                        const BatteryShutdownConfig *config,
                                        uint32_t now_ms);
+uint32_t battery_shutdown_protection_started_ms(
+    const BatteryShutdownStateTypeDef *state);
 uint8_t battery_shutdown_commands_allowed(
     const BatteryShutdownStateTypeDef *state);
 uint8_t battery_shutdown_request_power_disconnect(

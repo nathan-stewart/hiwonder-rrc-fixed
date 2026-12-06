@@ -23,7 +23,8 @@ void rgb_status_logic_init(RGBStatusLogic *logic, uint32_t now_ms)
     if(logic == NULL) return;
     logic->last_host_status_ms = now_ms;
     logic->state_started_ms = now_ms;
-    logic->final_display_after_ms = now_ms;
+    logic->final_started_ms = now_ms;
+    logic->final_grace_ms = RGB_FINAL_SHUTDOWN_GRACE_MS;
     logic->diagnostic_started_ms = now_ms;
     logic->host_seen = 0u;
     logic->state = RGB_HOST_STATE_INITIALIZING;
@@ -72,17 +73,9 @@ uint8_t rgb_status_logic_accept(RGBStatusLogic *logic, const uint8_t *payload,
            grace_ms > RGB_FINAL_SHUTDOWN_GRACE_MAX_MS) return 0u;
     }
 
-    /* Only a lifecycle declaration may release a prior final indication. */
-    if(logic->final_latched && payload[2] != RGB_HOST_STATE_INITIALIZING) {
-        logic->last_host_status_ms = now_ms;
-        logic->host_seen = 1u;
-        return 1u;
-    }
-
-    if(payload[2] == RGB_HOST_STATE_INITIALIZING) {
-        logic->final_latched = 0u;
-        logic->diagnostic_active = 0u;
-        logic->diagnostic_used_for_state = 0u;
+    /* Terminal indication is reset-only; no host status can clear it. */
+    if(logic->final_latched) {
+        return payload[2] == RGB_HOST_STATE_FINAL_SHUTDOWN ? 1u : 0u;
     }
 
     /* The first declaration after LOC reestablishes ownership over diagnostics. */
@@ -93,7 +86,8 @@ uint8_t rgb_status_logic_accept(RGBStatusLogic *logic, const uint8_t *payload,
 
     if(payload[2] == RGB_HOST_STATE_FINAL_SHUTDOWN) {
         logic->final_latched = 1u;
-        logic->final_display_after_ms = now_ms + grace_ms;
+        logic->final_started_ms = now_ms;
+        logic->final_grace_ms = grace_ms;
         logic->diagnostic_active = 0u;
     }
 
@@ -107,6 +101,16 @@ uint8_t rgb_status_logic_accept(RGBStatusLogic *logic, const uint8_t *payload,
     logic->last_host_status_ms = now_ms;
     logic->host_seen = 1u;
     return 1u;
+}
+
+uint8_t rgb_status_logic_accept_protected(RGBStatusLogic *logic,
+                                          const uint8_t *payload,
+                                          uint8_t length,
+                                          uint32_t now_ms,
+                                          uint8_t battery_protection)
+{
+    if(battery_protection) return 0u;
+    return rgb_status_logic_accept(logic, payload, length, now_ms);
 }
 
 static RGBStatusColor color(uint8_t red, uint8_t green, uint8_t blue)
@@ -127,22 +131,27 @@ static uint32_t smoothstep_q15(uint32_t t)
     return (uint32_t)((t2 * (98304u - 2u * t)) >> 15);
 }
 
-static uint8_t breathing_level(uint32_t now_ms)
+uint32_t indicator_heartbeat_envelope_q15(uint32_t elapsed_ms)
 {
-    uint32_t phase = now_ms % 2000u;
-    uint32_t envelope_q15;
+    uint32_t phase = elapsed_ms % INDICATOR_HEARTBEAT_PERIOD_MS;
+    if(phase >= INDICATOR_HEARTBEAT_RISE_MS +
+               INDICATOR_HEARTBEAT_FALL_MS) return 0u;
 
-    if(phase < 500u) {
-        uint32_t t = (phase * 32768u) / 500u;
-        envelope_q15 = smoothstep_q15(t);
-    } else if(phase < 1000u) {
-        uint32_t t = ((phase - 500u) * 32768u) / 500u;
-        envelope_q15 = 32768u - smoothstep_q15(t);
-    } else {
-        return 0u;
+    uint32_t t;
+    if(phase < INDICATOR_HEARTBEAT_RISE_MS) {
+        t = (phase * 32768u) / INDICATOR_HEARTBEAT_RISE_MS;
+        return smoothstep_q15(t);
     }
+    phase -= INDICATOR_HEARTBEAT_RISE_MS;
+    t = (phase * 32768u) / INDICATOR_HEARTBEAT_FALL_MS;
+    return 32768u - smoothstep_q15(t);
+}
 
-    return (uint8_t)((envelope_q15 * RGB_STATUS_BRIGHTNESS + 16384u) >> 15);
+uint8_t rgb_status_logic_final_display_complete(const RGBStatusLogic *logic,
+                                                uint32_t now_ms)
+{
+    return logic != 0 && logic->final_latched &&
+        (uint32_t)(now_ms - logic->final_started_ms) >= logic->final_grace_ms;
 }
 
 RGBStatusColor rgb_status_logic_render(RGBStatusLogic *logic, uint32_t now_ms)
@@ -150,11 +159,10 @@ RGBStatusColor rgb_status_logic_render(RGBStatusLogic *logic, uint32_t now_ms)
     if(logic == NULL) return color(0u, 0u, 0u);
 
     if(logic->final_latched) {
-        if((int32_t)(now_ms - logic->final_display_after_ms) < 0) {
+        if(!rgb_status_logic_final_display_complete(logic, now_ms)) {
             return color(0u, 0u, RGB_STATUS_BRIGHTNESS);
         }
-        uint8_t level = breathing_level(now_ms - logic->final_display_after_ms);
-        return color(level, 0u, 0u);
+        return color(0u, 0u, 0u);
     }
 
     if(!host_present(logic, now_ms)) return color(RGB_STATUS_BRIGHTNESS, 0u, 0u);
@@ -170,7 +178,13 @@ RGBStatusColor rgb_status_logic_render(RGBStatusLogic *logic, uint32_t now_ms)
             return flash(now_ms, logic->state_started_ms, 1000u, 500u) ?
                 color(0u, 0u, RGB_STATUS_BRIGHTNESS) : color(0u, 0u, 0u);
         case RGB_HOST_STATE_READY_IDLE:
-            return color(0u, RGB_STATUS_BRIGHTNESS, 0u);
+        {
+            uint32_t envelope = indicator_heartbeat_envelope_q15(
+                (uint32_t)(now_ms - logic->state_started_ms));
+            uint8_t green = (uint8_t)(
+                (RGB_HEARTBEAT_PEAK_BRIGHTNESS * envelope + 16384u) >> 15);
+            return color(0u, green, 0u);
+        }
         case RGB_HOST_STATE_AUTONOMOUS:
             return color(0u, 0u, RGB_STATUS_BRIGHTNESS);
         case RGB_HOST_STATE_ASSISTANCE:
@@ -185,4 +199,84 @@ RGBStatusColor rgb_status_logic_render(RGBStatusLogic *logic, uint32_t now_ms)
         default:
             return color(RGB_STATUS_BRIGHTNESS, 0u, 0u);
     }
+}
+
+RGBStatusColor rgb_status_logic_render_rgb2(const RGBStatusLogic *logic,
+                                            uint32_t now_ms,
+                                            uint8_t ready,
+                                            uint8_t undervoltage_pending,
+                                            uint8_t diagnostic_voltage,
+                                            uint8_t internal_fault)
+{
+    if(rgb_status_logic_final_display_complete(logic, now_ms)) {
+        return color(0u, 0u, 0u);
+    }
+    if(internal_fault) {
+        return flash(now_ms, 0u, 500u, 250u) ?
+            color(RGB_STATUS_BRIGHTNESS, 0u, 0u) : color(0u, 0u, 0u);
+    }
+    if(diagnostic_voltage) {
+        return (now_ms % 1000u) < 100u ?
+            color(0u, 0u, RGB_STATUS_BRIGHTNESS) : color(0u, 0u, 0u);
+    }
+    if(undervoltage_pending) return color(RGB_STATUS_BRIGHTNESS, 3u, 0u);
+    if(!ready) return color(0u, 0u, RGB_STATUS_BRIGHTNESS);
+    uint32_t started = logic != 0 ? logic->state_started_ms : 0u;
+    uint32_t envelope = indicator_heartbeat_envelope_q15(
+        (uint32_t)(now_ms - started));
+    uint8_t green = (uint8_t)(
+        (RGB_HEARTBEAT_PEAK_BRIGHTNESS * envelope + 16384u) >> 15);
+    return color(0u, green, 0u);
+}
+
+void rgb_status_logic_render_rgb_pixels(RGBStatusLogic *logic,
+                                        uint32_t now_ms,
+                                        uint8_t ready,
+                                        uint8_t undervoltage_pending,
+                                        uint8_t diagnostic_voltage,
+                                        uint8_t internal_fault,
+                                        uint8_t battery_protection,
+                                        RGBStatusColor *rgb1,
+                                        RGBStatusColor *rgb2)
+{
+    if(rgb1 == 0 || rgb2 == 0) return;
+    if(battery_protection) {
+        *rgb1 = color(0u, 0u, 0u);
+        *rgb2 = color(0u, 0u, 0u);
+        return;
+    }
+    *rgb1 = rgb_status_logic_render(logic, now_ms);
+    *rgb2 = rgb_status_logic_render_rgb2(logic, now_ms, ready,
+        undervoltage_pending, diagnostic_voltage, internal_fault);
+}
+
+void rgb_status_logic_render_discrete(const RGBStatusLogic *logic,
+                                      uint32_t now_ms,
+                                      uint8_t battery_protection,
+                                      uint32_t protection_started_ms,
+                                      uint8_t *led2_slots,
+                                      uint8_t *led3_slots)
+{
+    if(led2_slots == 0 || led3_slots == 0) return;
+    *led2_slots = 0u;
+    *led3_slots = 0u;
+
+    /* The battery FSM owns this terminal state and always has priority. */
+    if(battery_protection) {
+        uint32_t phase = (uint32_t)(now_ms - protection_started_ms) % 240u;
+        if(phase < 120u) *led2_slots = RGB_DISCRETE_PWM_SLOTS;
+        else *led3_slots = RGB_DISCRETE_PWM_SLOTS;
+        return;
+    }
+
+    if(!rgb_status_logic_final_display_complete(logic, now_ms)) return;
+
+    uint32_t envelope = indicator_heartbeat_envelope_q15(
+        (uint32_t)(now_ms - logic->final_started_ms - logic->final_grace_ms));
+    /* Peak 40% duty keeps the discrete blue shutdown cue low power. */
+    uint8_t slots = (uint8_t)((RGB_DISCRETE_HEARTBEAT_PEAK_SLOTS *
+        envelope + 16384u) >> 15);
+    if(slots > RGB_DISCRETE_PWM_SLOTS) slots = RGB_DISCRETE_PWM_SLOTS;
+    *led2_slots = slots;
+    *led3_slots = slots;
 }

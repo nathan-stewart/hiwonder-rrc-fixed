@@ -190,6 +190,7 @@ void packet_serial_servo_handle(struct PacketRawFrame *frame)
             packet_transmit(&packet_controller, PACKET_FUNC_BUS_SERVO, &report, 4);
             break;
 		}			
+#ifdef SERIAL_SERVO_DIAGNOSTICS
         case 0x0E: { /* Read most recent RRC-side UART5 servo transaction diagnostics */
             if(frame->data_length != 1u) break;
             SerialServoDiagnosticSnapshot snapshot;
@@ -200,6 +201,7 @@ void packet_serial_servo_handle(struct PacketRawFrame *frame)
             packet_transmit(&packet_controller, PACKET_FUNC_BUS_SERVO, reply, sizeof(reply));
             break;
         }
+#endif
         case 0x10: { /* Write ID */
             SerialServoCommandTypeDef *cmd = (SerialServoCommandTypeDef *)frame->data_and_checksum;
             serial_servo_set_id(&serial_servo_controller, cmd->servo_id, cmd->args[0]);

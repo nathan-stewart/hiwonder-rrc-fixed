@@ -42,8 +42,11 @@ int main(void)
          BATTERY_SHUTDOWN_ACTION_BATTERY_PROTECTION));
     assert(!battery_shutdown_commands_allowed(&state));
     assert(state.mode == BATTERY_SHUTDOWN_BATTERY_PROTECTION);
+    assert(battery_shutdown_protection_started_ms(&state) == 4000u);
     assert(battery_shutdown_update(&state, &config, 12000u, 1u, 5000u) == 0u);
     assert(!battery_shutdown_commands_allowed(&state));
+    assert(state.mode == BATTERY_SHUTDOWN_BATTERY_PROTECTION);
+    assert(battery_shutdown_protection_started_ms(&state) == 4000u);
 
     battery_shutdown_init(&state);
     assert(battery_shutdown_update(&state, &config, 12000u, 1u, 0u) == 0u);

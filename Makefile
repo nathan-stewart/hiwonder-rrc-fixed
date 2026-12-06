@@ -28,6 +28,16 @@ DEFS := \
   -DLV_CONF_INCLUDE_SIMPLE \
   -DLV_LVGL_H_INCLUDE_SIMPLE
 
+# Temporary host-serial GPIO diagnostic. Never enabled in production.
+ifeq ($(PD10_PD11_HOST_DIAGNOSTIC),1)
+DEFS += -DPD10_PD11_HOST_DIAGNOSTIC
+endif
+
+# The servo transaction snapshot endpoint is diagnostic-build only.
+ifeq ($(SERIAL_SERVO_DIAGNOSTICS),1)
+DEFS += -DSERIAL_SERVO_DIAGNOSTICS
+endif
+
 # A short printable build identity is returned to the host on request.
 RRC_BUILD_ID ?= unknown;mode=unspecified
 DEFS += -DRRC_BUILD_ID='"$(RRC_BUILD_ID)"'
@@ -165,11 +175,16 @@ test:
 	  Hiwonder/Peripherals/motor_watchdog.c \
 	  -o /tmp/rrc_fixed_tests/test_rgb_status
 	/tmp/rrc_fixed_tests/test_rgb_status
+	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -DPD10_PD11_HOST_DIAGNOSTIC -I tests/stubs -I Hiwonder/Peripherals \
+	  tests/test_discrete_leds.c Hiwonder/Peripherals/discrete_leds.c \
+	  -o /tmp/rrc_fixed_tests/test_discrete_leds
+	/tmp/rrc_fixed_tests/test_discrete_leds
+	python3 tests/test_indicator_gpio_config.py
 	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -Wno-unused-parameter -I tests/stubs \
 	  -I Hiwonder/Misc -I Hiwonder/Portings \
 	  tests/test_packet_rx_recovery.c -o /tmp/rrc_fixed_tests/test_packet_rx_recovery
 	/tmp/rrc_fixed_tests/test_packet_rx_recovery
-	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -Wno-unused-parameter -I tests/stubs \
+	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -Wno-unused-parameter -DSERIAL_SERVO_DIAGNOSTICS -I tests/stubs \
 	  -I Hiwonder/Misc -I Hiwonder/Portings -I Hiwonder/System -I Hiwonder/Peripherals \
 	  tests/test_packet_servo_dispatch.c Hiwonder/Misc/packet.c Hiwonder/Misc/checksum.c \
 	  Hiwonder/System/packet_servo_handle.c Hiwonder/Peripherals/serial_servo.c \

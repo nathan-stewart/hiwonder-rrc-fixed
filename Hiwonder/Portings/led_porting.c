@@ -1,7 +1,6 @@
 /** * @file led_portting.c * @author Lu Yongping (Lucas@hiwonder.com) * @brief On-board LED control instance and interface implementation * @version 0.1 * @date 2023-05-23 * * @copyright Copyright (c) 2023 * */
 
 #include "led.h"
-#include "gpio.h"
 #include "global_conf.h"
 #include "packet.h"
 #include "lwmem_porting.h"
@@ -10,7 +9,7 @@
 LEDObjectTypeDef *leds[1];
 static osMessageQueueId_t led1_ctrl_ququeHandle; /* LED1 control-queue handle */
 
-static void led_set_pin(LEDObjectTypeDef *self, uint32_t level);   /* LED_SYS GPIO write interface */
+static void led_set_pin(LEDObjectTypeDef *self, uint32_t level);   /* Disabled legacy physical output */
 static int put_ctrl_block(LEDObjectTypeDef *self, LEDCtrlTypeDef *p);   /* control enqueue interface */
 static int get_ctrl_block(LEDObjectTypeDef *self, LEDCtrlTypeDef *p);   /* control dequeue interface */
 
@@ -34,14 +33,11 @@ void leds_init(void)
 
 /** * @brief Timer callback * @detials Periodically refresh LED state * @retval None. *
 */
-void led_timer_callback(void *argument) {
-    led_task_handler(leds[0], LED_TASK_PERIOD);
-}
-
-
 static void led_set_pin(LEDObjectTypeDef *self, uint32_t level)
 {
-    HAL_GPIO_WritePin(LED_SYS_GPIO_Port, LED_SYS_Pin, (GPIO_PinState)(level ^ 1u));
+    /* Legacy LED task is no longer linked; PD10/PD11 are terminal indicators. */
+    (void)self;
+    (void)level;
 }
 
 

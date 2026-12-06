@@ -69,6 +69,8 @@ static void lcd1_set_res(ST7735ObjectTypeDef *self, uint32_t new_res)
 
 static void lcd1_set_blacklight(ST7735ObjectTypeDef *self, uint32_t brightness)
 {
-    HAL_GPIO_WritePin(LCD_BLK_GPIO_Port, LCD_BLK_Pin, brightness > 0 ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    /* PD11 is LED3 on the board schematic and is owned by shutdown indication. */
+    (void)self;
+    (void)brightness;
 }
 

@@ -1,11 +1,13 @@
 #include "packet.h"
 #include "global.h"
-#include "led.h"
 #include "buzzer.h"
 #include "packet_servo_handle.h"
 #include "packet_reports.h"
 #include "motors_param.h"
 #include "startup_diagnostics.h"
+#ifdef PD10_PD11_HOST_DIAGNOSTIC
+#include "discrete_leds.h"
+#endif
 #ifdef RGB_STATUS_LED
 #include "rgb_led.h"
 #endif
@@ -25,6 +27,14 @@
 #define MOTOR_ENCODER_TELEMETRY 0x88u
 #define MOTOR_FIRMWARE_ID_QUERY 0x0Cu
 #define MOTOR_FIRMWARE_ID_REPLY 0x8Cu
+#ifdef PD10_PD11_HOST_DIAGNOSTIC
+#define MOTOR_LED_DIAGNOSTIC 0x0Du
+#define MOTOR_LED_DIAGNOSTIC_REPLY 0x8Du
+#define MOTOR_LED_DIAG_STATUS 0u
+#define MOTOR_LED_DIAG_SET 1u
+#define MOTOR_LED_DIAG_RELEASE 2u
+#define MOTOR_LED_DIAG_OVERRIDE_MS 30000u
+#endif
 
 #ifndef RRC_BUILD_ID
 #define RRC_BUILD_ID "unknown;mode=unspecified"
@@ -157,16 +167,6 @@ typedef struct {
         uint16_t pulse;
     } elements[];
 } PWMServoSetMultiPositionCommandTypeDef;
-/* LED */
-
-typedef struct {
-    uint8_t led_id;
-    uint16_t on_time;
-    uint16_t off_time;
-    uint16_t repeat;
-} LedCommandTypeDef;
-
-
 typedef struct {
     uint16_t freq;
     uint16_t on_time;
@@ -217,19 +217,14 @@ static void packet_oled_handle(struct PacketRawFrame *frame)
 */
 static void packet_led_handle(struct PacketRawFrame *frame)
 {
-    if(frame->data_length == sizeof(LedCommandTypeDef)) {
-        LedCommandTypeDef *cmd = (LedCommandTypeDef*)frame->data_and_checksum;
-        if(cmd->led_id == 1u) {
-            led_flash(leds[0], cmd->on_time, cmd->off_time, cmd->repeat);
-        }
-        return;
-    }
-
 #ifdef RGB_STATUS_LED
     /* RGB1 payload validation and command behavior live in the portable model. */
     (void)rgb_led_status_accept_host_payload(frame->data_and_checksum,
                                               frame->data_length,
                                               HAL_GetTick());
+#else
+    /* Discrete LED outputs are terminal indicators; no host LED command owns them. */
+    (void)frame;
 #endif
 }
 
@@ -325,6 +320,61 @@ static uint32_t motor_state_lock(void)
     __disable_irq();
     return primask;
 }
+
+#ifdef PD10_PD11_HOST_DIAGNOSTIC
+static void packet_led_diagnostic_reply(uint8_t accepted, uint8_t result)
+{
+    uint32_t now_ms = HAL_GetTick();
+    DiscreteLedDiagnosticSnapshot discrete;
+    RGBLedDiagnosticSnapshot host;
+    discrete_leds_diagnostic_snapshot(now_ms, &discrete);
+    rgb_led_diagnostic_snapshot(now_ms, &host);
+    uint32_t gpio_regs[6];
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    gpio_regs[0] = GPIOD->MODER;
+    gpio_regs[1] = GPIOD->OTYPER;
+    gpio_regs[2] = GPIOD->PUPDR;
+    gpio_regs[3] = GPIOD->ODR;
+    gpio_regs[4] = GPIOD->IDR;
+    gpio_regs[5] = GPIOD->AFR[1];
+    __set_PRIMASK(primask);
+
+    uint8_t report[55];
+    uint8_t offset = 0u;
+    report[offset++] = MOTOR_LED_DIAGNOSTIC_REPLY;
+    report[offset++] = accepted;
+    report[offset++] = result;
+    report[offset++] = (uint8_t)battery_shutdown_mode_get();
+    report[offset++] = motor_shutdown_get_reason();
+    report[offset++] = battery_shutdown_undervoltage_pending();
+    report[offset++] = host.host_state;
+    report[offset++] = host.host_seen;
+    report[offset++] = host.final_latched;
+    report[offset++] = host.final_complete;
+    report[offset++] = discrete.led2_slots;
+    report[offset++] = discrete.led3_slots;
+    report[offset++] = discrete.pwm_phase;
+    report[offset++] = discrete.duty_refresh_age_ms;
+    report[offset++] = discrete.override_active;
+
+    const uint32_t values[] = {
+        discrete.override_remaining_ms,
+        battery_shutdown_protection_started_get(),
+        host.final_started_ms,
+        host.final_grace_ms,
+        gpio_regs[0], gpio_regs[1], gpio_regs[2],
+        gpio_regs[3], gpio_regs[4], gpio_regs[5],
+    };
+    for(uint8_t i = 0u; i < sizeof(values) / sizeof(values[0]); ++i) {
+        uint32_t value = values[i];
+        for(uint8_t byte = 0u; byte < 4u; ++byte) {
+            report[offset++] = (uint8_t)(value >> (8u * byte));
+        }
+    }
+    packet_transmit(&packet_controller, PACKET_FUNC_MOTOR, report, offset);
+}
+#endif
 
 static void motor_state_unlock(uint32_t primask)
 {
@@ -582,6 +632,59 @@ static void packet_motor_handle(struct PacketRawFrame *frame)
                             (uint8_t)(identity_length + 1u));
             break;
         }
+
+#ifdef PD10_PD11_HOST_DIAGNOSTIC
+        case MOTOR_LED_DIAGNOSTIC: {
+            if(frame->data_length < 2u) return;
+            uint8_t action = frame->data_and_checksum[1];
+            uint8_t accepted = 1u;
+            uint8_t result = 0u;
+            if(action == MOTOR_LED_DIAG_STATUS) {
+                if(frame->data_length != 2u) {
+                    accepted = 0u;
+                    result = 1u;
+                }
+            } else if(action == MOTOR_LED_DIAG_SET) {
+                if(frame->data_length != 4u ||
+                   frame->data_and_checksum[2] > 1u ||
+                   frame->data_and_checksum[3] > 1u) {
+                    accepted = 0u;
+                    result = 1u;
+                } else if(battery_shutdown_mode_get() ==
+                          BATTERY_SHUTDOWN_BATTERY_PROTECTION) {
+                    accepted = 0u;
+                    result = 2u;
+                } else {
+                    uint8_t mask =
+                        (frame->data_and_checksum[2] ? DISCRETE_LED2_MASK : 0u) |
+                        (frame->data_and_checksum[3] ? DISCRETE_LED3_MASK : 0u);
+                    accepted = discrete_leds_diagnostic_set(
+                        mask, MOTOR_LED_DIAG_OVERRIDE_MS);
+                    if(!accepted) result = 1u;
+                    /* Close the race with a protection transition after the
+                     * initial state check; battery handling also cancels it. */
+                    if(battery_shutdown_mode_get() ==
+                       BATTERY_SHUTDOWN_BATTERY_PROTECTION) {
+                        discrete_leds_diagnostic_release();
+                        accepted = 0u;
+                        result = 2u;
+                    }
+                }
+            } else if(action == MOTOR_LED_DIAG_RELEASE) {
+                if(frame->data_length != 2u) {
+                    accepted = 0u;
+                    result = 1u;
+                } else {
+                    discrete_leds_diagnostic_release();
+                }
+            } else {
+                accepted = 0u;
+                result = 1u;
+            }
+            packet_led_diagnostic_reply(accepted, result);
+            break;
+        }
+#endif
 
         default:
             break;

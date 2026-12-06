@@ -1,7 +1,7 @@
 #include "startup_diagnostics.h"
 
 #ifdef STARTUP_DIAGNOSTICS
-#include "main.h"
+#include "discrete_leds.h"
 
 #define STARTUP_DIAG_MAGIC 0x53544152u
 #define STARTUP_DIAG_ON_MS 45u
@@ -16,17 +16,12 @@ static volatile uint8_t startup_diag_stage_lock;
 
 static void startup_diag_gpio_init(void)
 {
-    RCC->AHB1ENR |= RCC_AHB1ENR_GPIODEN;
-    (void)RCC->AHB1ENR;
-    GPIOD->MODER = (GPIOD->MODER & ~(3u << 20)) | (1u << 20);
-    GPIOD->OTYPER &= ~(1u << 10);
-    GPIOD->PUPDR &= ~(3u << 20);
-    GPIOD->BSRR = (1u << 26); /* PD10 high is LED off. */
+    discrete_leds_force_mask(0u);
 }
 
 static void startup_diag_led(uint8_t on)
 {
-    GPIOD->BSRR = on ? (1u << 26) : (1u << 10);
+    discrete_leds_force_mask(on ? DISCRETE_LED2_MASK : 0u);
 }
 
 static void startup_diag_delay_ms(uint32_t milliseconds)
@@ -68,6 +63,7 @@ void startup_diag_mark(uint32_t stage)
     startup_diag_gpio_init();
     startup_diag_last_stage = stage;
     startup_diag_pulse_group(stage);
+    discrete_leds_clear_force();
     startup_diag_delay_ms(STARTUP_DIAG_GAP_MS);
     uint32_t primask = __get_PRIMASK();
     __disable_irq();

@@ -1,8 +1,10 @@
 # RRC startup diagnostics
 
 The startup diagnostic build is opt-in and does not change battery policy or
-motor safety behavior. It uses direct, active-low PD10 writes; its indications
-do not depend on FreeRTOS timers. The normal build remains unchanged unless
+motor safety behavior. It uses the discrete indicator driver's active-low
+PD10 output for startup/fault pulse groups; those diagnostic pulses do not
+depend on FreeRTOS timers. Normal application operation leaves PD10/PD11 to the
+shutdown status service. The normal build remains unchanged unless
 `STARTUP_DIAGNOSTICS=1` is supplied.
 
 The Makefile reuses object paths between configurations. Always run `make clean`
@@ -92,9 +94,10 @@ the failure:
 | 9 | RTOS object, task, or software timer creation/start failure |
 | 10 | `osKernelStart` failed or returned |
 
-Once application startup completes, the regular LED abstraction runs its
-150 ms on / 850 ms off heartbeat. The diagnostic LED code configures PD10 and
-writes GPIO registers directly. Stage/fault indications do not use the LED
+Once application startup completes, RGB2 shows the green heartbeat pulse
+(500 ms rise, 500 ms fall, then 1000 ms dark) and PD10/PD11 remain off during
+ordinary operation. The diagnostic pulse code
+uses the discrete LED owner API. Stage/fault indications do not use the LED
 queue or software timer being diagnosed.
 
 ## Fault record

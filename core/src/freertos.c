@@ -24,6 +24,7 @@
 #include "main.h"
 #include "cmsis_os.h"
 #include "startup_diagnostics.h"
+#include "discrete_leds.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
@@ -89,9 +90,9 @@ static void scheduler_probe_entry(void *argument)
     uint32_t scans = scheduler_probe_button_scans;
     uint32_t delay = (scheduler_probe_app_ready && scans != last_scans) ? 500U : 100U;
     last_scans = scans;
-    HAL_GPIO_WritePin(LED_SYS_GPIO_Port, LED_SYS_Pin, GPIO_PIN_SET);
+    discrete_leds_force_mask(DISCRETE_LED2_MASK);
     osDelay(delay);
-    HAL_GPIO_WritePin(LED_SYS_GPIO_Port, LED_SYS_Pin, GPIO_PIN_RESET);
+    discrete_leds_force_mask(0u);
     osDelay(delay);
   }
 }
@@ -201,14 +202,6 @@ const osTimerAttr_t button_timer_attributes = {
   .cb_mem = &button_timerControlBlock,
   .cb_size = sizeof(button_timerControlBlock),
 };
-/* Definitions for led_timer */
-osTimerId_t led_timerHandle;
-osStaticTimerDef_t led_timerControlBlock;
-const osTimerAttr_t led_timer_attributes = {
-  .name = "led_timer",
-  .cb_mem = &led_timerControlBlock,
-  .cb_size = sizeof(led_timerControlBlock),
-};
 /* Definitions for lvgl_timer */
 osTimerId_t lvgl_timerHandle;
 osStaticTimerDef_t lvgl_timerControlBlock;
@@ -315,7 +308,6 @@ void app_task_entry(void *argument);
 void bluetooth_task_entry(void *argument);
 void oled_task_entry(void *argument);
 void button_timer_callback(void *argument);
-void led_timer_callback(void *argument);
 void lvgl_timer_callback(void *argument);
 void buzzer_timer_callback(void *argument);
 void battery_check_timer_callback(void *argument);
@@ -415,9 +407,6 @@ void MX_FREERTOS_Init(void) {
   /* creation of button_timer */
   button_timerHandle = osTimerNew(button_timer_callback, osTimerPeriodic, NULL, &button_timer_attributes);
 
-  /* creation of led_timer */
-  led_timerHandle = osTimerNew(led_timer_callback, osTimerPeriodic, NULL, &led_timer_attributes);
-
   /* creation of lvgl_timer */
   lvgl_timerHandle = osTimerNew(lvgl_timer_callback, osTimerPeriodic, NULL, &lvgl_timer_attributes);
 
@@ -497,7 +486,7 @@ void MX_FREERTOS_Init(void) {
       packet_rx_not_emptyHandle == NULL || mpu6050_data_readyHandle == NULL ||
       sbus_data_ready_01_Handle == NULL || spi_tx_finishedHandle == NULL ||
       bluetooth_tx_idleHandle == NULL || serial_servo_rx_completeHandle == NULL ||
-      button_timerHandle == NULL || led_timerHandle == NULL ||
+      button_timerHandle == NULL ||
       lvgl_timerHandle == NULL || buzzer_timerHandle == NULL ||
       battery_check_timerHandle == NULL || packet_tx_queueHandle == NULL ||
       lvgl_event_queueHandle == NULL || moving_ctrl_queueHandle == NULL ||
@@ -678,14 +667,6 @@ __weak void button_timer_callback(void *argument)
   /* USER CODE BEGIN button_timer_callback */
 
   /* USER CODE END button_timer_callback */
-}
-
-/* led_timer_callback function */
-__weak void led_timer_callback(void *argument)
-{
-  /* USER CODE BEGIN led_timer_callback */
-
-  /* USER CODE END led_timer_callback */
 }
 
 /* lvgl_timer_callback function */

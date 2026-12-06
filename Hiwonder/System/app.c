@@ -1,7 +1,6 @@
 /** * @file app.c * @author Lu Yongping (Lucas@hiwonder.com) * @brief Main application logic * @version 0.1 * @date 2023-05-08 * * @copyright Copyright (c) 2023 * */
 
 #include "cmsis_os2.h"
-#include "led.h"
 #include "lwmem_porting.h"
 #include "global.h"
 #include "lvgl.h"
@@ -20,7 +19,6 @@
 
 void buzzers_init(void);
 void buttons_init(void);
-void leds_init(void);
 void motors_init(void);
 void serial_servo_init(void);
 void pwm_servos_init(void);
@@ -45,9 +43,6 @@ void app_task_entry(void *argument)
 #ifdef STARTUP_DIAGNOSTICS
     startup_diag_mark(STARTUP_STAGE_APP_TASK);
 #endif
-#ifndef SCHEDULER_BLINK_PROBE
-    extern osTimerId_t led_timerHandle;
-#endif
     extern osTimerId_t buzzer_timerHandle;
     extern osTimerId_t button_timerHandle;
     extern osTimerId_t battery_check_timerHandle;
@@ -58,7 +53,6 @@ void app_task_entry(void *argument)
     battery_shutdown_initialize();
     pwm_servos_init();
 	serial_servo_init();
-    leds_init();
 #ifdef RGB_HARDWARE_TEST
     rgb_led_init();
 #endif
@@ -95,24 +89,13 @@ void app_task_entry(void *argument)
     /* Register command handlers before low-battery monitoring can report UVLO. */
     packet_handle_init();
 
-    /* Keep the board's active-low system LED visibly alive in normal builds. */
 #ifdef STARTUP_DIAGNOSTICS
-    if(led_flash(leds[0], 150u, 850u, 0u) != 0) {
-        startup_diag_fault(STARTUP_FAULT_RTOS_OBJECT);
-    }
-#else
-    (void)led_flash(leds[0], 150u, 850u, 0u);
-#endif
-
-#ifdef STARTUP_DIAGNOSTICS
-    if(osTimerStart(led_timerHandle, LED_TASK_PERIOD) != osOK ||
-       osTimerStart(buzzer_timerHandle, BUZZER_TASK_PERIOD) != osOK ||
+    if(osTimerStart(buzzer_timerHandle, BUZZER_TASK_PERIOD) != osOK ||
        osTimerStart(button_timerHandle, BUTTON_TASK_PERIOD) != osOK ||
        osTimerStart(battery_check_timerHandle, BATTERY_TASK_PERIOD) != osOK) {
         startup_diag_fault(STARTUP_FAULT_RTOS_OBJECT);
     }
 #elif !defined(SCHEDULER_BLINK_PROBE)
-    osTimerStart(led_timerHandle, LED_TASK_PERIOD);
     osTimerStart(buzzer_timerHandle, BUZZER_TASK_PERIOD);
     osTimerStart(button_timerHandle, BUTTON_TASK_PERIOD);
     osTimerStart(battery_check_timerHandle, BATTERY_TASK_PERIOD);
@@ -144,7 +127,7 @@ void app_task_entry(void *argument)
     for(;;) {
 #ifdef RGB_STATUS_LED
         rgb_led_status_service(HAL_GetTick());
-        osDelay(50u);
+        osDelay(10u);
 #else
 		osDelay(10000);
 #endif

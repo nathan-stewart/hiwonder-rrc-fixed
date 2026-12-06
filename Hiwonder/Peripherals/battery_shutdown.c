@@ -13,6 +13,7 @@ void battery_shutdown_init(BatteryShutdownStateTypeDef *state)
     state->reason = BATTERY_SHUTDOWN_REASON_NONE;
     state->below_since_ms = 0u;
     state->shutdown_started_ms = 0u;
+    state->protection_started_ms = 0u;
     state->below_timing = 0u;
     state->monitor_ready = 0u;
     state->motor_lockout = 0u;
@@ -73,6 +74,7 @@ uint8_t battery_shutdown_update(BatteryShutdownStateTypeDef *state,
                 state->mode = BATTERY_SHUTDOWN_BATTERY_PROTECTION;
                 state->reason = BATTERY_SHUTDOWN_REASON_UNDERVOLTAGE;
                 state->motor_lockout = 1u;
+                state->protection_started_ms = now_ms;
                 actions |= BATTERY_SHUTDOWN_ACTION_MOTOR_LOCKOUT |
                            BATTERY_SHUTDOWN_ACTION_STOP_LOCATOR |
                            BATTERY_SHUTDOWN_ACTION_BATTERY_PROTECTION;
@@ -100,6 +102,12 @@ uint32_t battery_shutdown_remaining_ms(const BatteryShutdownStateTypeDef *state,
     elapsed = (uint32_t)(now_ms - state->shutdown_started_ms);
     return elapsed >= config->pi_shutdown_grace_ms ? 0u :
         config->pi_shutdown_grace_ms - elapsed;
+}
+
+uint32_t battery_shutdown_protection_started_ms(
+    const BatteryShutdownStateTypeDef *state)
+{
+    return state != 0 ? state->protection_started_ms : 0u;
 }
 
 uint8_t battery_shutdown_commands_allowed(

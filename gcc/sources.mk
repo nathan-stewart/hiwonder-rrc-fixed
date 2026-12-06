@@ -241,6 +241,7 @@ C_SOURCES := \
   Hiwonder/Peripherals/button.c \
   Hiwonder/Peripherals/buzzer.c \
   Hiwonder/Peripherals/led.c \
+  Hiwonder/Peripherals/discrete_leds.c \
   Hiwonder/Peripherals/display_st7735.c \
   Hiwonder/Peripherals/imu_mpu6050.c \
   Hiwonder/Peripherals/pwm_servo.c \
@@ -256,7 +257,6 @@ C_SOURCES := \
   Hiwonder/Misc/sbus.c \
   Hiwonder/Chassis/differential_chassis.c \
   Hiwonder/Chassis/mecanum_chassis.c \
-  Hiwonder/Portings/led_porting.c \
   Hiwonder/Portings/button_porting.c \
   Hiwonder/Portings/buzzer_porting.c \
   Hiwonder/Portings/imu_porting.c \

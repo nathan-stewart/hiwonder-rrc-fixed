@@ -4,6 +4,9 @@
 #include "buzzer.h"
 #include "packet_reports.h"
 #include "packet.h"
+#ifdef PD10_PD11_HOST_DIAGNOSTIC
+#include "discrete_leds.h"
+#endif
 #define MOTOR_SHUTDOWN_REASON_HOST 1u
 #define MOTOR_SHUTDOWN_REASON_UNDERVOLTAGE 2u
 
@@ -74,12 +77,19 @@ void battery_check_timer_callback(void *argument)
         buzzer_distress_stop(buzzers[0]);
     uint8_t status_due = (actions & (BATTERY_SHUTDOWN_ACTION_BATTERY_PROTECTION |
                                      BATTERY_SHUTDOWN_ACTION_RETRIEVAL)) != 0u;
+#ifdef PD10_PD11_HOST_DIAGNOSTIC
+    uint8_t protection_latched = battery_shutdown_state.mode ==
+        BATTERY_SHUTDOWN_BATTERY_PROTECTION;
+#endif
     if(battery_shutdown_mode_get() == BATTERY_SHUTDOWN_PENDING &&
        (uint32_t)(now_ms - last_shutdown_status_ms) >= 1000u) {
         last_shutdown_status_ms = now_ms;
         status_due = 1u;
     }
     shutdown_state_unlock(primask);
+#ifdef PD10_PD11_HOST_DIAGNOSTIC
+    if(protection_latched) discrete_leds_diagnostic_release();
+#endif
     if(actions & BATTERY_SHUTDOWN_ACTION_RETRIEVAL)
         (void)battery_shutdown_apply_power_action(&power_control_backend, actions,
             BATTERY_SHUTDOWN_REASON_HOST);
@@ -171,6 +181,15 @@ uint32_t battery_shutdown_remaining_get(uint32_t now_ms)
         &battery_shutdown_config, now_ms);
     shutdown_state_unlock(primask);
     return remaining;
+}
+
+uint32_t battery_shutdown_protection_started_get(void)
+{
+    uint32_t primask = shutdown_state_lock();
+    uint32_t started = battery_shutdown_protection_started_ms(
+        &battery_shutdown_state);
+    shutdown_state_unlock(primask);
+    return started;
 }
 
 uint8_t battery_shutdown_host_request(uint32_t now_ms)
