@@ -154,6 +154,24 @@ toolchain:
 
 test:
 	@mkdir -p /tmp/rrc_fixed_tests
+	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -I Hiwonder/Portings \
+	  tests/test_imu_lifecycle.c -o /tmp/rrc_fixed_tests/test_imu_lifecycle
+	/tmp/rrc_fixed_tests/test_imu_lifecycle
+	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -I Hiwonder/System \
+	  tests/test_imu_startup_policy.c Hiwonder/System/imu_startup_policy.c \
+	  Hiwonder/System/imu_mutex_retry.c \
+	  -o /tmp/rrc_fixed_tests/test_imu_startup_policy
+	/tmp/rrc_fixed_tests/test_imu_startup_policy
+	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -I Hiwonder/Peripherals \
+	  -I Third_Party/Fusion/Fusion tests/test_mpu6050.c \
+	  Hiwonder/Peripherals/imu_mpu6050.c -o /tmp/rrc_fixed_tests/test_mpu6050
+	/tmp/rrc_fixed_tests/test_mpu6050
+	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -I Hiwonder/Peripherals \
+	  tests/test_qmi8658.c Hiwonder/Peripherals/qmi8658.c -lm \
+	  -o /tmp/rrc_fixed_tests/test_qmi8658
+	/tmp/rrc_fixed_tests/test_qmi8658
+	python3 tests/test_imu_sample_e2e.py
+	python3 tests/test_imu_optional_features.py
 	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -I Hiwonder/Peripherals \
 	  tests/test_encoder_count.c Hiwonder/Peripherals/encoder_count.c \
 	  -o /tmp/rrc_fixed_tests/test_encoder_count

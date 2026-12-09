@@ -51,11 +51,13 @@ extern volatile StartupDiagFaultRecord startup_diag_fault_record;
 extern volatile uint32_t startup_diag_last_stage;
 
 void startup_diag_mark(uint32_t stage);
+void startup_diag_note(uint32_t reason);
 __attribute__((noreturn)) void startup_diag_fault(uint32_t reason);
 __attribute__((noreturn)) void startup_diag_fault_from_exception(
     const uint32_t *stacked_frame, uint32_t exc_return, uint32_t reason);
 #else
 #define startup_diag_mark(stage) ((void)(stage))
+#define startup_diag_note(reason) ((void)(reason))
 #endif
 
 #endif

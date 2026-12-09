@@ -1,11 +1,11 @@
 #ifndef __GLOBAL_CONF_H
 #define __GLOBAL_CONF_H
 
-#define ENABLE_IMU  0                     /* RRC onboard IMU task is deferred */
+#define ENABLE_IMU  1                     /* Onboard IMU raw acquisition task */
 #define ENABLE_LVGL 0                     /* Whether LVGL task is enabled */
 #define ENABLE_SBUS 1                     /* Whether SBUS task is enabled */
 #define ENABLE_BLUETOOTH                1 /* Whether Bluetooth is enabled */
-#define ENABLE_OLED 1                    /* Whether OLED display is enabled */
+#define ENABLE_OLED 0                    /* This board has no OLED; enable only on fitted variants */
 #define ENABLE_BLUETOOTH_BATTERY_REPORT 1 /* Whether Bluetooth voltage reporting is enabled */
 
 

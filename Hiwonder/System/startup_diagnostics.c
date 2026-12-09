@@ -103,6 +103,11 @@ static void startup_diag_record(uint32_t reason, const uint32_t *frame,
     __DSB();
 }
 
+void startup_diag_note(uint32_t reason)
+{
+    startup_diag_record(reason, 0, 0u);
+}
+
 static void startup_diag_fault_loop(uint32_t reason)
 {
     startup_diag_gpio_init();

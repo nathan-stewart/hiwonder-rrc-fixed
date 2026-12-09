@@ -160,6 +160,16 @@ USBH_StatusTypeDef  USBH_Init(USBH_HandleTypeDef *phost,
   phost->thread = osThreadNew(USBH_Process_OS, phost, &USBH_Thread_Atrr);
 
 #endif /* (osCMSIS < 0x20000U) */
+
+  if ((phost->os_event == NULL) || (phost->thread == NULL))
+  {
+    if (phost->os_event != NULL)
+    {
+      (void)osMessageQueueDelete(phost->os_event);
+      phost->os_event = NULL;
+    }
+    return USBH_FAIL;
+  }
 #endif /* (USBH_USE_OS == 1U) */
 
   /* Initialize low level driver */

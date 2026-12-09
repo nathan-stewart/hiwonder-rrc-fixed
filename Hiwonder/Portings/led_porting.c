@@ -15,18 +15,21 @@ static int get_ctrl_block(LEDObjectTypeDef *self, LEDCtrlTypeDef *p);   /* contr
 
 /** * @brief Initialize LED-related memory and variables * @retval None.
 */
-void leds_init(void)
+int leds_init(void)
 {
 	/* Create LED1 control queue */
 	const osMessageQueueAttr_t led1_ctrl_quque_attributes = { .name = "led1_ctrl_quque" };
 	led1_ctrl_ququeHandle = osMessageQueueNew (5, sizeof(LEDCtrlTypeDef), &led1_ctrl_quque_attributes);
+	if(led1_ctrl_ququeHandle == NULL) return -1;
 	
 	leds[0] = LWMEM_CCM_MALLOC(sizeof(LEDObjectTypeDef)); 
+	if(leds[0] == NULL) return -1;
 	led_object_init(leds[0]);
 	leds[0]->id = 1;
 	leds[0]->set_pin = led_set_pin;
 	leds[0]->get_ctrl_block = get_ctrl_block;
 	leds[0]->put_ctrl_block = put_ctrl_block;
+	return 0;
 
    // packet_register_callback(&packet_controller, PACKET_FUNC_LED, packet_handler);
 }

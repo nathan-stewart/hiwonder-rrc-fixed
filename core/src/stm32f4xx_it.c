@@ -386,13 +386,10 @@ void USART3_IRQHandler(void)
 void EXTI15_10_IRQHandler(void)
 {
   /* USER CODE BEGIN EXTI15_10_IRQn 0 */
-    extern osSemaphoreId_t mpu6050_data_readyHandle;
     if(__HAL_GPIO_EXTI_GET_IT(IMU_ITR_Pin) != RESET) {
         __HAL_GPIO_EXTI_CLEAR_IT(IMU_ITR_Pin);
-        /* Guard startup/reset windows where the RTOS object does not exist yet. */
-        if(mpu6050_data_readyHandle != NULL) {
-            osSemaphoreRelease(mpu6050_data_readyHandle);
-        }
+        extern void imu_data_ready_from_isr(void);
+        imu_data_ready_from_isr();
     }
   /* USER CODE END EXTI15_10_IRQn 0 */
   /* USER CODE BEGIN EXTI15_10_IRQn 1 */

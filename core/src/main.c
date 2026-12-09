@@ -67,6 +67,7 @@ void MX_FREERTOS_Init(void);
 static void MX_NVIC_Init(void);
 /* USER CODE BEGIN PFP */
 void packet_init(void);
+void rtos_startup_failure(uint32_t reason);
 void i2c_scan(void)
 {
     uint8_t data;
@@ -193,14 +194,10 @@ int main(void)
   MX_FREERTOS_Init();
 
   /* Start scheduler */
-#ifdef STARTUP_DIAGNOSTICS
   if(osKernelStart() != osOK) {
-    startup_diag_fault(STARTUP_FAULT_KERNEL_START);
+    rtos_startup_failure(STARTUP_FAULT_KERNEL_START);
   }
-  startup_diag_fault(STARTUP_FAULT_KERNEL_START);
-#else
-  osKernelStart();
-#endif
+  rtos_startup_failure(STARTUP_FAULT_KERNEL_START);
   /* We should never get here as control is now taken by the scheduler */
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */

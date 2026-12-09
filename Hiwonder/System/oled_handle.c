@@ -13,7 +13,7 @@ char oled_l1[24] = "---.---.---.---";
 char oled_l2[24] = "---.---.---.---";
 int oled_battery = 0;
 char oled_msg[24];
-extern osMutexId_t oled_mutexHandle;
+extern osMutexId_t i2c_bus_mutexHandle;
 void oled_task_entry(void *arg)
 {
 	u8g2_init();
@@ -22,7 +22,7 @@ void oled_task_entry(void *arg)
 		u8g2_SetFontMode(u8g2, 1);
 		u8g2_SetFontDirection(u8g2, 0);
 		u8g2_SetFont(u8g2, u8g2_font_synchronizer_nbp_tf      );
-		osMutexAcquire(oled_mutexHandle, osWaitForever);
+		osMutexAcquire(i2c_bus_mutexHandle, osWaitForever);
 		u8g2_DrawStr(u8g2, 0, 9, oled_l1);
 		u8g2_DrawStr(u8g2, 0, 20, oled_l2);
 		if (oled_battery != 0) {
@@ -30,7 +30,7 @@ void oled_task_entry(void *arg)
 			u8g2_DrawStr(u8g2, 0, 31, oled_msg);
 		}
 		u8g2_SendBuffer(u8g2);
-		osMutexRelease(oled_mutexHandle);
+		osMutexRelease(i2c_bus_mutexHandle);
 		osDelay(500);
 	}
 }

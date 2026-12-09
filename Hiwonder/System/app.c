@@ -17,13 +17,15 @@
 #endif
 
 
-void buzzers_init(void);
+int buzzers_init(void);
 void buttons_init(void);
 void motors_init(void);
 void serial_servo_init(void);
 void pwm_servos_init(void);
 void sbus_init(void);
 void chassis_init(void);
+void imu_controller_ready(void);
+void rtos_startup_failure(uint32_t reason);
 
 
 void button_event_callback(ButtonObjectTypeDef *button,  ButtonEventIDEnum event)
@@ -34,7 +36,8 @@ void button_event_callback(ButtonObjectTypeDef *button,  ButtonEventIDEnum event
     };
     packet_transmit(&packet_controller, PACKET_FUNC_KEY, &report, sizeof(PacketReportKeyEventTypeDef));
 	if(event == BUTTON_EVENT_CLICK) {
-		buzzer_didi(buzzers[0], 2000, 50, 50, 1);
+		if(buzzers[0] != NULL)
+			buzzer_didi(buzzers[0], 2000, 50, 50, 1);
 	}
 }
 
@@ -56,7 +59,7 @@ void app_task_entry(void *argument)
 #ifdef RGB_HARDWARE_TEST
     rgb_led_init();
 #endif
-    buzzers_init();
+    int buzzer_available = buzzers_init() == 0;
 #ifdef BUZZER_GPIO_SQUARE_PROBE
     /* Bypass the buzzer queue and TIM12; test PA6 and the board buzzer circuit directly. */
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
@@ -89,24 +92,18 @@ void app_task_entry(void *argument)
     /* Register command handlers before low-battery monitoring can report UVLO. */
     packet_handle_init();
 
-#ifdef STARTUP_DIAGNOSTICS
-    if(osTimerStart(buzzer_timerHandle, BUZZER_TASK_PERIOD) != osOK ||
-       osTimerStart(button_timerHandle, BUTTON_TASK_PERIOD) != osOK ||
-       osTimerStart(battery_check_timerHandle, BATTERY_TASK_PERIOD) != osOK) {
-        startup_diag_fault(STARTUP_FAULT_RTOS_OBJECT);
-    }
-#elif !defined(SCHEDULER_BLINK_PROBE)
-    osTimerStart(buzzer_timerHandle, BUZZER_TASK_PERIOD);
-    osTimerStart(button_timerHandle, BUTTON_TASK_PERIOD);
-    osTimerStart(battery_check_timerHandle, BATTERY_TASK_PERIOD);
-#else
-    osStatus_t buzzer_status = osTimerStart(buzzer_timerHandle, BUZZER_TASK_PERIOD);
+    osStatus_t buzzer_status = buzzer_available ?
+        osTimerStart(buzzer_timerHandle, BUZZER_TASK_PERIOD) : osErrorResource;
     osStatus_t button_status = osTimerStart(button_timerHandle, BUTTON_TASK_PERIOD);
     osStatus_t battery_status = osTimerStart(battery_check_timerHandle, BATTERY_TASK_PERIOD);
-#endif
+    if(button_status != osOK || battery_status != osOK)
+        rtos_startup_failure(STARTUP_FAULT_RTOS_OBJECT);
 #ifdef RGB_STATUS_LED
     rgb_led_status_mark_ready();
 #endif
+    /* Release optional sensor setup only after motors, battery protection,
+     * servo services, command handlers, telemetry and safety timers are live. */
+    imu_controller_ready();
 #ifdef RGB_HARDWARE_TEST
     rgb_led_hardware_test_once();
 #endif

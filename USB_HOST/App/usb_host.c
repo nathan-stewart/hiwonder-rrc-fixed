@@ -71,13 +71,13 @@ void MX_USB_HOST_Init(void)
 
     extern USBH_ClassTypeDef  HIWONDER_HID_CLASS;
     if (USBH_Init(&hUsbHostHS, USBH_UserProcess, HOST_HS) != USBH_OK) {
-        Error_Handler();
+        return;
     }
     if (USBH_RegisterClass(&hUsbHostHS, &HIWONDER_HID_CLASS) != USBH_OK) {
-        Error_Handler();
+        return;
     }
     if (USBH_Start(&hUsbHostHS) != USBH_OK) {
-        Error_Handler();
+        return;
     }
     return;
   /* USER CODE END USB_HOST_Init_PreTreatment */

@@ -190,27 +190,13 @@ int mpu6050_get_gyro(MPU6050ObjectTypeDef *self, float *gx, float *gy, float *gz
 */
 int mpu6050_get_all(MPU6050ObjectTypeDef *self, float *accel, float *temp, float *gyro)
 {
-    static uint8_t buf[14] = {0};
-    if(self->i2c_read_from_mem(self, MPU6050_ACCEL_XOUT_H, 14, buf) != 0) {
-        return -1;
+    int16_t raw[7];
+    if(mpu6050_get_all_raw(self, raw) != 0) return -1;
+    for(uint8_t i = 0u; i < 3u; ++i) {
+        accel[i] = (float)raw[i] / self->accel_sf;
+        gyro[i] = (float)raw[i + 4u] / self->gyro_sf;
     }
-
-    int16_t acc_x_raw = ((uint16_t)buf[0] << 8) | (uint16_t)buf[1];
-    int16_t acc_y_raw = ((uint16_t)buf[2] << 8) | (uint16_t)buf[3];
-    int16_t acc_z_raw = ((uint16_t)buf[4] << 8) | (uint16_t)buf[5];
-    int16_t temp_raw = ((uint16_t)buf[6] << 8) | (uint16_t)buf[7];
-    int16_t gyro_x_raw = ((uint16_t)buf[8] << 8) | (uint16_t)buf[9];
-    int16_t gyro_y_raw = ((uint16_t)buf[10] << 8) | (uint16_t)buf[12];
-    int16_t gyro_z_raw = ((uint16_t)buf[12] << 8) | (uint16_t)buf[13];
-
-    *accel++ = (float)((int)acc_x_raw) / self->accel_sf;
-    *accel++ = (float)((int)acc_y_raw) / self->accel_sf;
-    *accel++ = (float)((int)acc_z_raw) / self->accel_sf;
-    *temp = ((float)((int)temp_raw)) / 340.0f + 36.53f;
-    *gyro++ = (float)((int)gyro_x_raw) / self->gyro_sf;
-    *gyro++ = (float)((int)gyro_y_raw) / self->gyro_sf;
-    *gyro++ = (float)((int)gyro_z_raw) / self->gyro_sf;
-
+    *temp = (float)raw[3] / 340.0f + 36.53f;
     return 0;
 }
 
@@ -220,24 +206,35 @@ int mpu6050_get_all(MPU6050ObjectTypeDef *self, float *accel, float *temp, float
 * @param self MPU6050 object pointer
 * @retval None
 */
-static void export_mpu6050_reset(IMU_ObjectTypeDef *self_base)
+static int export_mpu6050_reset(IMU_ObjectTypeDef *self_base)
 {
-	MPU6050ObjectTypeDef *self = (MPU6050ObjectTypeDef*)self_base;
-    self->i2c_write_byte_to_mem(self, MPU6050_PWR_MGMT_1, 0x80); // Reset the MPU6050
-    self->i2c_write_byte_to_mem(self, MPU6050_PWR_MGMT_1, 0x80); // Reset the MPU6050
-    self->sleep_ms(50);
-    self->i2c_write_byte_to_mem(self, MPU6050_PWR_MGMT_1, 0x00); // Wake the MPU6050
-    self->i2c_write_byte_to_mem(self, MPU6050_PWR_MGMT_1, 0x00); // Wake the MPU6050
-
-    mpu6050_set_accel_fsr(self, MPU6050_ACCEL_FSR_4G); // Set accelerometer range to ±4g
-    mpu6050_set_gyro_fsr(self, MPU6050_GYRO_FSR_2000DPS); // Set gyroscope range to ±2000°/s
-
-    self->i2c_write_byte_to_mem(self, MPU6050_INT_EN_REG, 0x00); //Disable interrupts
-    self->i2c_write_byte_to_mem(self, MPU6050_USER_CTRL, 0x00);  // Disable I2C master mode
-    self->i2c_write_byte_to_mem(self, MPU6050_FIFO_EN_REG, 0x00); // Disable FIFO
-    self->i2c_write_byte_to_mem(self, MPU6050_INT_PIN_CFG, 0x00); // Interrupt is active high
-    mpu6050_set_rate(self, 100); // Set sample rate to 100 SPS
-    self->i2c_write_byte_to_mem(self, MPU6050_INT_EN_REG, 0x01); // Enable data-ready interrupt
+    MPU6050ObjectTypeDef *self = (MPU6050ObjectTypeDef*)self_base;
+    uint8_t value = 0u;
+    self->initialized = 0u;
+    if(self->i2c_read_from_mem(self, MPU6050_WHO_AM_I, 1u, &self->who_am_i) != 0 ||
+       self->who_am_i != 0x68u) return -1;
+    if(self->i2c_write_byte_to_mem(self, MPU6050_INT_EN_REG, 0u) != 0 ||
+       self->i2c_write_byte_to_mem(self, MPU6050_PWR_MGMT_1, 0x80u) != 0) return -2;
+    self->sleep_ms(100u);
+    if(self->i2c_write_byte_to_mem(self, MPU6050_PWR_MGMT_1, 0x01u) != 0 ||
+       self->i2c_write_byte_to_mem(self, MPU6050_CONFIG, 0x03u) != 0 ||
+       self->i2c_write_byte_to_mem(self, MPU6050_SMPLRT_DIV, 9u) != 0 ||
+       self->i2c_write_byte_to_mem(self, MPU6050_GYRO_CONFIG, 0u) != 0 ||
+       self->i2c_write_byte_to_mem(self, MPU6050_ACCEL_CONFIG, 0u) != 0 ||
+       self->i2c_write_byte_to_mem(self, MPU6050_INT_PIN_CFG, 0u) != 0) return -3;
+    if(self->i2c_read_from_mem(self, MPU6050_CONFIG, 1u, &self->dlpf_config) != 0 ||
+       self->i2c_read_from_mem(self, MPU6050_SMPLRT_DIV, 1u, &self->sample_rate_divider) != 0 ||
+       self->i2c_read_from_mem(self, MPU6050_GYRO_CONFIG, 1u, &self->gyro_config) != 0 ||
+       self->i2c_read_from_mem(self, MPU6050_ACCEL_CONFIG, 1u, &self->accel_config) != 0 ||
+       self->i2c_read_from_mem(self, MPU6050_PWR_MGMT_1, 1u, &value) != 0) return -4;
+    if((self->dlpf_config & 0x07u) != 3u || self->sample_rate_divider != 9u ||
+       (self->gyro_config & 0x18u) != 0u ||
+       (self->accel_config & 0x18u) != 0u || (value & 0x40u) != 0u) return -5;
+    self->gyro_sf = 131.0f;
+    self->accel_sf = 16384.0f;
+    if(self->i2c_write_byte_to_mem(self, MPU6050_INT_EN_REG, 1u) != 0) return -6;
+    self->initialized = 1u;
+    return 0;
 }
 
 /**
@@ -272,23 +269,24 @@ int mpu6050_enable_int(MPU6050ObjectTypeDef *self, bool enable)
 static int export_mpu6050_update(IMU_ObjectTypeDef *self_base)
 {
 	MPU6050ObjectTypeDef *self = (MPU6050ObjectTypeDef*)self_base;
-    if(mpu6050_get_all(self, self->accel, &self->temperature, self->gyro) != 0) {
+    int16_t raw[7];
+    if(mpu6050_get_all_raw(self, raw) != 0) return -1;
+    memcpy(self->raw, raw, sizeof(raw));
+    for(uint8_t i = 0u; i < 3u; ++i) {
+        self->accel[i] = (float)raw[i] / self->accel_sf;
+        self->gyro[i] = (float)raw[i + 4u] / self->gyro_sf;
+    }
+    self->temperature = (float)raw[3] / 340.0f + 36.53f;
+    return 0;
+}
+
+int mpu6050_get_all_raw(MPU6050ObjectTypeDef *self, int16_t raw[7])
+{
+    uint8_t bytes[14];
+    if(self->i2c_read_from_mem(self, MPU6050_ACCEL_XOUT_H, sizeof(bytes), bytes) != 0)
         return -1;
-    }
-    FusionVector gyroscope = {.axis.x= self->gyro[0], .axis.y=self->gyro[1], .axis.z = self->gyro[2]};
-    FusionVector accelerometer = {.axis.x=self->accel[0], .axis.y = self->accel[1], .axis.z = self->accel[2]};
-    gyroscope = FusionOffsetUpdate(&self->offset, gyroscope);
-    if(self->offset.cal_count > 0) {
-        return 0;
-    }
-
-    FusionAhrsUpdateNoMagnetometer(&self->ahrs, gyroscope, accelerometer, 0.01);
-    const FusionQuaternion quat = FusionAhrsGetQuaternion(&self->ahrs);
-    const FusionEuler euler = FusionQuaternionToEuler(quat);
-    memcpy(&self->quat, &quat, sizeof(FusionQuaternion));
-    memcpy(&self->euler, &euler, sizeof(FusionEuler));
-
-    //printf("Roll %0.1f, Pitch %0.1f, Yaw %0.1f\n", euler.angle.roll, euler.angle.pitch, euler.angle.yaw);
+    for(uint8_t i = 0u; i < 7u; ++i)
+        raw[i] = (int16_t)(((uint16_t)bytes[2u*i] << 8) | bytes[2u*i + 1u]);
     return 0;
 }
 

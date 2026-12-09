@@ -30,7 +30,7 @@ typedef struct IMU_Object IMU_ObjectTypeDef; /**< @brief Type declaration for IM
 */
 struct IMU_Object {
     /** * @brief Reset IMU */
-    void (*reset)(IMU_ObjectTypeDef *self);
+    int (*reset)(IMU_ObjectTypeDef *self);
 
 
     /** * @brief Calibrate IMU using the current attitude as the reference */

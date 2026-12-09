@@ -5,6 +5,8 @@
 #include "packet_reports.h"
 #include "motors_param.h"
 #include "startup_diagnostics.h"
+#include "global_conf.h"
+#include "imu_commands.h"
 #ifdef PD10_PD11_HOST_DIAGNOSTIC
 #include "discrete_leds.h"
 #endif
@@ -82,6 +84,48 @@ typedef struct {
 static volatile MotorEncoderTelemetrySnapshot motor_encoder_telemetry;
 static uint64_t motor_sample_timestamp_us;
 static uint32_t motor_telemetry_packet_sequence;
+extern osMessageQueueId_t imu_command_queueHandle;
+extern osThreadId_t imu_taskHandle;
+
+#if ENABLE_IMU
+static void packet_imu_handle(struct PacketRawFrame *frame)
+{
+    if(frame->data_length != 5u || frame->data_and_checksum[0] != 0x10u ||
+       frame->data_and_checksum[1] != 1u) return;
+    ImuCommand command = {
+        .operation = frame->data_and_checksum[2],
+        .request_id = (uint16_t)frame->data_and_checksum[3] |
+                      ((uint16_t)frame->data_and_checksum[4] << 8)
+    };
+    if(imu_taskHandle == NULL || imu_command_queueHandle == NULL) {
+        extern void imu_reject_command_without_task(const ImuCommand *, uint8_t);
+        uint8_t result = command.operation == IMU_COMMAND_GET_STATUS ? 0u : 4u;
+        imu_reject_command_without_task(&command, result);
+        return;
+    }
+    if(osMessageQueuePut(imu_command_queueHandle, &command, 0u, 0u) != osOK) {
+        uint8_t ack[7] = { 3u, 1u, (uint8_t)command.request_id,
+            (uint8_t)(command.request_id >> 8), command.operation, 3u, IMU_STATE_UNKNOWN };
+        (void)packet_transmit(&packet_controller, PACKET_FUNC_IMU, ack, sizeof(ack));
+    }
+}
+#endif
+
+/* TIM7 runs at 1 MHz with a 10 ms period. Encoder samples use the same epoch
+ * and base counter; adding CNT places IMU data-ready edges in that clock
+ * domain with 1 us timer resolution. A pending update is accounted for before
+ * the period ISR advances motor_sample_timestamp_us. */
+uint64_t motor_monotonic_timestamp_us(void)
+{
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    uint64_t base = motor_sample_timestamp_us;
+    uint32_t counter = __HAL_TIM_GET_COUNTER(&htim7);
+    if(__HAL_TIM_GET_FLAG(&htim7, TIM_FLAG_UPDATE) != RESET)
+        base += MOTOR_CONTROL_PERIOD_US;
+    __set_PRIMASK(primask);
+    return base + counter;
+}
 
 void packet_send_shutdown_status(void)
 {
@@ -112,6 +156,7 @@ static const osThreadAttr_t motor_telemetry_task_attributes = {
     .stack_size = 384u * 4u,
     .priority = osPriorityBelowNormal,
 };
+osThreadId_t motor_telemetry_taskHandle;
 
 #pragma pack(1)
 typedef struct {
@@ -186,11 +231,11 @@ typedef struct {
 #if ENABLE_OLED
 static void packet_oled_handle(struct PacketRawFrame *frame)
 {	
-	extern osMutexId_t oled_mutexHandle;
+	extern osMutexId_t i2c_bus_mutexHandle;
 	extern char oled_l1[];
 	extern char oled_l2[];
 	OLEDCommandTypeDef *cmd = (OLEDCommandTypeDef*)frame->data_and_checksum;
-	osMutexAcquire(oled_mutexHandle, osWaitForever);
+	osMutexAcquire(i2c_bus_mutexHandle, osWaitForever);
 	switch(cmd->sub_cmd) {
 		case 0x01: { /* Set SSID */
 			memcpy(oled_l1, cmd->data, cmd->length);
@@ -206,7 +251,7 @@ static void packet_oled_handle(struct PacketRawFrame *frame)
 			break;
 		}
 	}
-	osMutexRelease(oled_mutexHandle);
+	osMutexRelease(i2c_bus_mutexHandle);
 }
 #endif
 
@@ -811,19 +856,17 @@ void packet_handle_init(void)
     packet_register_callback(&packet_controller, PACKET_FUNC_LED, packet_led_handle);
     packet_register_callback(&packet_controller, PACKET_FUNC_BUZZER, packet_buzzer_handle);
     packet_register_callback(&packet_controller, PACKET_FUNC_MOTOR, packet_motor_handle);
+#if ENABLE_IMU
+    packet_register_callback(&packet_controller, PACKET_FUNC_IMU, packet_imu_handle);
+#endif
     packet_servo_handle_register(&packet_controller);
     packet_register_callback(&packet_controller, PACKET_FUNC_PWM_SERVO, packet_pwm_servo_handle);
 #if ENABLE_OLED
 	packet_register_callback(&packet_controller, PACKET_FUNC_OLED, packet_oled_handle);
 #endif
-    osThreadId_t telemetry_task = osThreadNew(motor_encoder_telemetry_task_entry,
-                                               NULL, &motor_telemetry_task_attributes);
-#ifdef STARTUP_DIAGNOSTICS
-    if(telemetry_task == NULL) {
-        startup_diag_fault(STARTUP_FAULT_RTOS_OBJECT);
-    }
-#else
-    (void)telemetry_task;
-#endif
+    extern void rtos_require_object(const void *object);
+    motor_telemetry_taskHandle = osThreadNew(motor_encoder_telemetry_task_entry,
+                                              NULL, &motor_telemetry_task_attributes);
+    rtos_require_object(motor_telemetry_taskHandle);
 }
 

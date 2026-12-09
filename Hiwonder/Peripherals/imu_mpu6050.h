@@ -100,6 +100,13 @@ struct MPU6050Object {
     float accel[3]; /**< Last updated 3-axis acceleration */
     float gyro[3]; /**< Last updated 3-axis angular velocity */
     float temperature; /**< Last updated device temperature */
+    int16_t raw[7]; /**< Native accel XYZ, temperature and gyro XYZ register values */
+    uint8_t who_am_i;
+    uint8_t sample_rate_divider;
+    uint8_t dlpf_config;
+    uint8_t gyro_config;
+    uint8_t accel_config;
+    uint8_t initialized;
 
     /** * @brief Delay x milliseconds * @param ms milliseconds to delay */
     void (*sleep_ms)(uint32_t ms);
@@ -121,6 +128,7 @@ int mpu6050_get_temperature(MPU6050ObjectTypeDef *self, float *temp);
 int mpu6050_get_accel(MPU6050ObjectTypeDef *self, float *x, float *y, float *z);
 int mpu6050_get_gyro(MPU6050ObjectTypeDef *self, float *gx, float *gy, float *gz);
 int mpu6050_get_all(MPU6050ObjectTypeDef *self, float *accel, float *temp, float *gyro);
+int mpu6050_get_all_raw(MPU6050ObjectTypeDef *self, int16_t raw[7]);
 void mpu6050_object_init(MPU6050ObjectTypeDef *obj, uint8_t dev_addr);
 
 /** @} */

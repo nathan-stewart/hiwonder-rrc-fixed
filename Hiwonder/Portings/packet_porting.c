@@ -66,7 +66,10 @@ void packet_init(void)
 /** * @brief Transmit interface * @details Does not transmit directly; instead pushes the frame pointer into the transmit queue and lets the transmit task operate the hardware * * @param self protocol-controller instance * @param frame frame to transmit * @return int */
 static int send_packet(struct PacketController *self, struct PacketRawFrame *frame)
 {
-    return osMessageQueuePut(packet_tx_queueHandle, &frame, 0, 10);
+    /* IMU reports are periodic and stale samples have no value; never let
+     * their telemetry backpressure the acquisition task or motor services. */
+    uint32_t timeout = frame->function == PACKET_FUNC_IMU ? 0u : 10u;
+    return osMessageQueuePut(packet_tx_queueHandle, &frame, 0, timeout);
 }
 
 /** * @brief UART protocol packet receive-event callback * This function is triggered when the DMA receive buffer is full or the UART becomes idle; it pushes received data into the receive FIFO for the receive task to parse and process * @param huart UART instance * @param Pos number of received bytes * @retval void */

@@ -20,16 +20,18 @@ static int get_ctrl_block(BuzzerObjectTypeDef *self, BuzzerCtrlTypeDef *p);   /*
 
 /** * @brief Initialize buzzer-related resources * @retval None. *
 */
-void buzzers_init(void)
+int buzzers_init(void)
 {
 	HAL_GPIO_WritePin(BUZZER_GPIO_Port, BUZZER_Pin, GPIO_PIN_RESET);  /* Drive buzzer GPIO low */
 	
 	/* Create buzzer control queue */
 	const osMessageQueueAttr_t buzzer1_ctrl_quque_attributes = { .name = "buzzer1_ctrl_quque" };
 	buzzer1_ctrl_ququeHandle = osMessageQueueNew (5, sizeof(BuzzerCtrlTypeDef), &buzzer1_ctrl_quque_attributes);
+	if(buzzer1_ctrl_ququeHandle == NULL) return -1;
 	
 	/* Create buzzer object instance */
     buzzers[0] = LWMEM_CCM_MALLOC(sizeof(BuzzerObjectTypeDef)); 
+	if(buzzers[0] == NULL) return -1;
 	buzzer_object_init(buzzers[0]);
 	buzzers[0]->id = 1;
     buzzers[0]->set_pwm = buzzer1_set_pwm;
@@ -42,6 +44,7 @@ void buzzers_init(void)
     __HAL_TIM_CLEAR_FLAG(&htim12, TIM_FLAG_CC1);     /* Clear timer compare interrupt flag */
     __HAL_TIM_ENABLE_IT(&htim12, TIM_IT_UPDATE);     /* Enable timer update interrupt */
     __HAL_TIM_ENABLE_IT(&htim12, TIM_IT_CC1);        /* Enable timer compare interrupt */
+	return 0;
 }
 
 
@@ -49,7 +52,8 @@ void buzzers_init(void)
 */
 void buzzer_timer_callback(void *argument)
 {
-    buzzer_task_handler(buzzers[0], BUZZER_TASK_PERIOD);
+    if(buzzers[0] != NULL)
+        buzzer_task_handler(buzzers[0], BUZZER_TASK_PERIOD);
 }
 
 

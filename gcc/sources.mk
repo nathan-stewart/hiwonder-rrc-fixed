@@ -244,6 +244,8 @@ C_SOURCES := \
   Hiwonder/Peripherals/discrete_leds.c \
   Hiwonder/Peripherals/display_st7735.c \
   Hiwonder/Peripherals/imu_mpu6050.c \
+  Hiwonder/Peripherals/qmi8658.c \
+  Hiwonder/Portings/imu_sample_protocol.c \
   Hiwonder/Peripherals/pwm_servo.c \
   Hiwonder/Peripherals/serial_servo.c \
   Hiwonder/Peripherals/encoder_motor.c \
@@ -275,6 +277,8 @@ C_SOURCES := \
   Hiwonder/System/gampad_handle.c \
   Hiwonder/System/app.c \
   Hiwonder/System/packet_servo_handle.c \
+  Hiwonder/System/imu_startup_policy.c \
+  Hiwonder/System/imu_mutex_retry.c \
   Hiwonder/System/packet_handle.c \
   Hiwonder/System/oled_handle.c
 

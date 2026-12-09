@@ -74,13 +74,8 @@
 #define configTOTAL_HEAP_SIZE                    ((size_t)20480)
 #define configMAX_TASK_NAME_LEN                  ( 16 )
 #define configUSE_TRACE_FACILITY                 1
-#ifdef STARTUP_DIAGNOSTICS
 #define configCHECK_FOR_STACK_OVERFLOW            2
 #define configUSE_MALLOC_FAILED_HOOK              1
-#else
-#define configCHECK_FOR_STACK_OVERFLOW            0
-#define configUSE_MALLOC_FAILED_HOOK              0
-#endif
 #define configUSE_16_BIT_TICKS                   0
 #define configUSE_MUTEXES                        1
 #define configQUEUE_REGISTRY_SIZE                8
