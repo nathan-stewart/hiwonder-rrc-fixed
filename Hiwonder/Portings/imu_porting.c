@@ -7,6 +7,7 @@
 #include "qmi8658.h"
 #include "imu_startup_policy.h"
 #include "imu_commands.h"
+#include "imu_runtime.h"
 #include "startup_diagnostics.h"
 #include "imu_sample_protocol.h"
 #include "imu_mutex_retry.h"
@@ -37,6 +38,8 @@ ImuStartupPolicy imu_startup_policy;
 #define IMU_COMMAND_SUBTYPE 0x10u
 #define IMU_I2C_TIMEOUT_MS 20u
 #define IMU_MUTEX_TIMEOUT_MS 15u
+#define IMU_RECOVERY_CONFIG_BUDGET_MS 350u
+#define IMU_RECOVERY_NO_VALID_SAMPLE (-13)
 #define IMU_INIT_MUTEX_ATTEMPTS 3u
 #define IMU_INIT_MUTEX_RETRY_DELAY_MS 25u
 #define IMU_INIT_CODE_MUTEX_CONTENTION 0x12u
@@ -58,6 +61,11 @@ extern void imu_reject_command_without_task(const ImuCommand *command,
                                              uint8_t result);
 static uint8_t imu_lifecycle_state = IMU_STATE_DORMANT;
 static uint8_t imu_last_init_code;
+static uint8_t imu_sensor_initialized;
+static uint8_t imu_startup_transport_recovery;
+static int8_t imu_recovery_error;
+static uint64_t imu_recovery_config_deadline_ms;
+static ImuRuntime imu_runtime;
 static uint32_t imu_last_hal_error;
 static uint32_t imu_last_driver_error;
 static const uint8_t imu_probe_addresses[4] = { 0x68u, 0x69u, 0x6Au, 0x6Bu };
@@ -133,7 +141,7 @@ static void report_status(void)
             }
         }
     }
-    uint8_t payload[176] = { IMU_REPORT_STATUS, 9u, imu_last_init_code,
+    uint8_t payload[220] = { IMU_REPORT_STATUS, 10u, imu_last_init_code,
         address, who,
         configuration_available && imu_sensor_type == 1u ? mpu6050->accel_config : 0u,
         configuration_available && imu_sensor_type == 1u ? mpu6050->gyro_config : 0u,
@@ -152,7 +160,8 @@ static void report_status(void)
     };
     for(uint8_t i = 0u; i < 5u; ++i) write_u16_le(&payload[23u + 2u*i], watermarks[i]);
     payload[33] = imu_lifecycle_state;
-    payload[34] = (uint8_t)(imu_lifecycle_state == IMU_STATE_ACQUIRING);
+    uint64_t now = motor_monotonic_timestamp_us() / 1000u;
+    payload[34] = (uint8_t)imu_runtime_operational(&imu_runtime, imu_lifecycle_state, now);
     write_u32_le(&payload[35], imu_sample_sequence);
     write_u32_le(&payload[39], imu_acquisition_errors);
     write_u32_le(&payload[43], imu_missed_deadlines);
@@ -217,6 +226,21 @@ static void report_status(void)
     write_u32_le(&payload[164], recovery->successes);
     write_u32_le(&payload[168], recovery->failures);
     write_u32_le(&payload[172], recovery->elapsed_ms);
+    payload[176] = imu_sensor_initialized;
+    payload[177] = imu_runtime.last_failure_stage;
+    payload[178] = (uint8_t)imu_runtime.last_driver_error;
+    payload[179] = (uint8_t)imu_recovery_error;
+    write_u32_le(&payload[180], imu_runtime_sample_age(&imu_runtime, now));
+    write_u32_le(&payload[184], imu_runtime.consecutive_failures);
+    write_u32_le(&payload[188], imu_runtime.attempts);
+    write_u32_le(&payload[192], imu_runtime.successes);
+    write_u32_le(&payload[196], imu_runtime.discontinuities);
+    write_u32_le(&payload[200], imu_runtime.last_failure_hal_error);
+    BatteryTimerDiagnostics battery = battery_timer_diagnostics();
+    write_u32_le(&payload[204], battery.callbacks);
+    write_u32_le(&payload[208], battery.valid_measurements);
+    write_u32_le(&payload[212], battery.report_attempts);
+    write_u32_le(&payload[216], battery.report_tx_failures);
     if(packet_transmit(&packet_controller, PACKET_FUNC_IMU, payload, sizeof(payload)) != 0)
         ++imu_transport_errors;
 }
@@ -264,14 +288,39 @@ static void report_sample(uint64_t timestamp_us, const int16_t raw[7],
         ++imu_transport_errors;
 }
 
+static void imu_mask_and_drain_irq(void)
+{
+    imu_irq_active = 0u;
+    HAL_NVIC_DisableIRQ(IMU_ITR_EXTI_IRQn);
+    __HAL_GPIO_EXTI_CLEAR_IT(IMU_ITR_Pin);
+    NVIC_ClearPendingIRQ(IMU_ITR_EXTI_IRQn);
+    while(osSemaphoreAcquire(mpu6050_data_readyHandle, 0u) == osOK) { }
+}
+
+static void imu_arm_acquisition(uint32_t *last_irq_count)
+{
+    imu_mask_and_drain_irq();
+    *last_irq_count = imu_irq_count;
+    imu_runtime_arm(&imu_runtime, motor_monotonic_timestamp_us() / 1000u);
+    imu_irq_active = 1u;
+    HAL_NVIC_EnableIRQ(IMU_ITR_EXTI_IRQn);
+}
+
+static bool imu_bus_usable(uint8_t result)
+{
+    return result == I2C2_RECOVERY_RESULT_HEALTHY ||
+           result == I2C2_RECOVERY_RESULT_PERIPHERAL_RESET ||
+           result == I2C2_RECOVERY_RESULT_BUS_CLEAR;
+}
+
 static uint8_t imu_initialize(void)
 {
     uint8_t init_code = 0u;
     imu_lifecycle_state = IMU_STATE_INITIALIZING;
     imu_last_driver_error = 0u;
     imu_last_hal_error = 0u;
-    HAL_NVIC_DisableIRQ(IMU_ITR_EXTI_IRQn);
-    __HAL_GPIO_EXTI_CLEAR_IT(IMU_ITR_Pin);
+    imu_sensor_initialized = 0u;
+    imu_mask_and_drain_irq();
     uint8_t mutex_result = imu_mutex_acquire_bounded(
         imu_mutex_try_acquire, imu_mutex_retry_delay, i2c_bus_mutexHandle,
         IMU_INIT_MUTEX_ATTEMPTS, IMU_MUTEX_TIMEOUT_MS,
@@ -281,11 +330,10 @@ static uint8_t imu_initialize(void)
     } else if(mutex_result != IMU_MUTEX_RETRY_ACQUIRED) {
         init_code = IMU_INIT_CODE_MUTEX_UNAVAILABLE;
     } else {
+        imu_startup_transport_recovery = 1u;
         i2c2_recovery_reset_timeout_budget();
         uint8_t bus_result = i2c2_bus_recover(I2C2_RECOVERY_REASON_STARTUP);
-        if(bus_result != I2C2_RECOVERY_RESULT_HEALTHY &&
-           bus_result != I2C2_RECOVERY_RESULT_PERIPHERAL_RESET &&
-           bus_result != I2C2_RECOVERY_RESULT_BUS_CLEAR) {
+        if(!imu_bus_usable(bus_result)) {
             init_code = IMU_INIT_CODE_BUS_RECOVERY_FAILED;
             imu_last_driver_error = bus_result;
             imu_last_hal_error = i2c2_recovery_diagnostics()->initial.hal_error;
@@ -348,6 +396,7 @@ static uint8_t imu_initialize(void)
             init_code = (uint8_t)(0x10u + (uint8_t)(-status));
         }
         }
+        imu_startup_transport_recovery = 0u;
         (void)osMutexRelease(i2c_bus_mutexHandle);
     }
     imu_startup_policy_record_initialization(&imu_startup_policy, init_code == 0u);
@@ -358,21 +407,18 @@ static uint8_t imu_initialize(void)
     DWT->CYCCNT = 0u;
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 
-    __HAL_GPIO_EXTI_CLEAR_IT(IMU_ITR_Pin);
-    NVIC_ClearPendingIRQ(IMU_ITR_EXTI_IRQn);
-    while(osSemaphoreAcquire(mpu6050_data_readyHandle, 0u) == osOK) { }
-    imu_irq_active = 1u;
-    HAL_NVIC_EnableIRQ(IMU_ITR_EXTI_IRQn);
+    imu_sensor_initialized = 1u;
     imu_lifecycle_state = IMU_STATE_ACQUIRING;
     return 0u;
 }
 
 static uint8_t imu_disable(void)
 {
-    imu_irq_active = 0u;
-    HAL_NVIC_DisableIRQ(IMU_ITR_EXTI_IRQn);
-    __HAL_GPIO_EXTI_CLEAR_IT(IMU_ITR_Pin);
-    if(imu_sensor_type == 2u && qmi8658.initialized &&
+    imu_mask_and_drain_irq();
+    if(imu_runtime.sample_since_arm) ++imu_runtime.discontinuities;
+    imu_runtime.sample_since_arm = false;
+    imu_sensor_initialized = 0u;
+    if(imu_sensor_type == 2u &&
        osMutexAcquire(i2c_bus_mutexHandle, IMU_MUTEX_TIMEOUT_MS) == osOK) {
         /* QMI low power: stop both engines, disable INT2 output, preserve
          * little-endian auto-increment configuration for status/readback. */
@@ -394,13 +440,16 @@ static uint8_t imu_disable(void)
     return 0u;
 }
 
-static void imu_process_command(const ImuCommand *command)
+static void imu_process_command(const ImuCommand *command, uint32_t *last_irq_count)
 {
     uint8_t result = 0u;
     if(command->operation == IMU_COMMAND_ENABLE) {
-        if(imu_lifecycle_state != IMU_STATE_ACQUIRING) result = imu_initialize();
-        imu_lifecycle_state = imu_lifecycle_result(imu_lifecycle_state,
-                                                    command->operation, result);
+        if(imu_lifecycle_state != IMU_STATE_DEGRADED &&
+           !imu_runtime_accept_irq(imu_lifecycle_state)) {
+            imu_runtime.attempts_in_episode = 0u;
+            result = imu_initialize();
+            if(result == 0u) imu_arm_acquisition(last_irq_count);
+        }
     } else if(command->operation == IMU_COMMAND_DISABLE) {
         if(imu_lifecycle_state != IMU_STATE_DISABLED && imu_lifecycle_state != IMU_STATE_DORMANT)
             result = imu_disable();
@@ -414,10 +463,134 @@ static void imu_process_command(const ImuCommand *command)
     if(command->operation != IMU_COMMAND_GET_STATUS) report_status();
 }
 
+static void imu_enter_backoff(void)
+{
+    imu_mask_and_drain_irq();
+    if(imu_lifecycle_state == IMU_STATE_RECOVERING && imu_recovery_error == 0)
+        imu_recovery_error = IMU_RECOVERY_NO_VALID_SAMPLE;
+    imu_lifecycle_state = imu_runtime_backoff(&imu_runtime,
+                                             motor_monotonic_timestamp_us() / 1000u);
+    report_status();
+}
+
+static void imu_recover(uint32_t *last_irq_count)
+{
+    /* The IRQ stays masked during bus recovery and sensor initialization.
+     * Re-enable it only for a bounded native-sample verification window. */
+    imu_runtime_begin_recovery(&imu_runtime);
+    imu_lifecycle_state = IMU_STATE_RECOVERING;
+    imu_sensor_initialized = 0u;
+    report_status();
+
+    int result = -1;
+    imu_recovery_config_deadline_ms = motor_monotonic_timestamp_us() / 1000u +
+                                      IMU_RECOVERY_CONFIG_BUDGET_MS;
+    if(osMutexAcquire(i2c_bus_mutexHandle, IMU_MUTEX_TIMEOUT_MS) == osOK) {
+        uint8_t bus_result = i2c2_bus_recover(I2C2_RECOVERY_REASON_ACQUISITION);
+        result = -2;
+        if(imu_bus_usable(bus_result)) {
+            if(imu_sensor_type == 2u) {
+                /* The production init procedure verifies identity, resets the
+                 * chip, restores readback-checked settings, performs CTRL9
+                 * with the engines stopped and enables SyncSample last. */
+                result = qmi8658_init(&qmi8658, qmi8658.address, NULL,
+                                      qmi_read, qmi_write, qmi_delay);
+            } else {
+                result = mpu6050->base.reset((IMU_ObjectTypeDef*)mpu6050);
+            }
+            if(result != 0) result -= 2; /* -1/-2 reserved for mutex/bus failures. */
+        }
+        (void)osMutexRelease(i2c_bus_mutexHandle);
+    }
+    imu_recovery_config_deadline_ms = 0u;
+    imu_recovery_error = (int8_t)result;
+    if(result != 0) {
+        imu_enter_backoff();
+        return;
+    }
+    imu_sensor_initialized = 1u;
+    imu_arm_acquisition(last_irq_count);
+}
+
+static void imu_acquisition_failure(uint8_t stage, int error, uint32_t hal_error,
+                                    bool ambiguous_lock)
+{
+    ++imu_acquisition_errors;
+    bool persistent = imu_runtime_note_failure(&imu_runtime, stage, error,
+                                               hal_error, ambiguous_lock);
+    if(ambiguous_lock || (persistent && imu_lifecycle_state == IMU_STATE_ACQUIRING))
+        imu_enter_backoff();
+    else
+        osDelay(IMU_FAILED_READ_DELAY_MS);
+}
+
+static void imu_read_sample(uint32_t *last_irq_count)
+{
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    uint64_t timestamp_us = imu_irq_timestamp_us;
+    uint32_t irq_count = imu_irq_count;
+    __set_PRIMASK(primask);
+    uint32_t observed = irq_count - *last_irq_count;
+    /* If an edge arrived just after taking the semaphore, it may have
+     * queued a second notification for the timestamp already snapped. */
+    if(observed == 0u) return;
+    if(observed > 1u) imu_missed_deadlines += observed - 1u;
+    *last_irq_count = irq_count;
+
+    if(osMutexAcquire(i2c_bus_mutexHandle, IMU_MUTEX_TIMEOUT_MS) != osOK) {
+        imu_acquisition_failure(IMU_FAULT_MUTEX, 0, 0u, false);
+        return;
+    }
+    uint32_t cycle_start = DWT->CYCCNT;
+    int16_t raw[7];
+    bool is_qmi = imu_sensor_type == 2u;
+    int read_status = is_qmi ? qmi8658_read_raw(&qmi8658, NULL, qmi_read, raw) :
+                              mpu6050_get_all_raw(mpu6050, raw);
+    uint32_t read_cycles = DWT->CYCCNT - cycle_start;
+    if(read_cycles > imu_acquisition_cycles_max)
+        imu_acquisition_cycles_max = read_cycles;
+    if(read_status == 0 && !is_qmi) {
+        for(uint8_t i = 0u; i < 3u; ++i) {
+            mpu6050->accel[i] = (float)raw[i] / 16384.0f;
+            mpu6050->gyro[i] = (float)raw[i + 4u] / 131.0f;
+        }
+        mpu6050->temperature = (float)raw[3] / 340.0f + 36.53f;
+    }
+    (void)osMutexRelease(i2c_bus_mutexHandle);
+    if(read_status != 0) {
+        uint8_t stage = IMU_FAULT_DRIVER;
+        if(is_qmi) {
+            switch(read_status) {
+                case QMI_READ_STATUS: stage = IMU_FAULT_STATUS_READ; break;
+                case QMI_READ_NO_DATA: stage = IMU_FAULT_NO_DATA; break;
+                case QMI_READ_LOCK_STATUS: stage = IMU_FAULT_LOCK_READ; break;
+                case QMI_READ_LOCK_TIMEOUT: stage = IMU_FAULT_LOCK_TIMEOUT; break;
+                case QMI_READ_BURST: stage = IMU_FAULT_BURST; break;
+                case QMI_READ_UNEXPECTED_LOCK: stage = IMU_FAULT_UNEXPECTED_LOCK; break;
+                default: break;
+            }
+        }
+        imu_acquisition_failure(stage, read_status, imu_last_hal_error,
+                                is_qmi && read_status != QMI_READ_NO_DATA);
+        return;
+    }
+
+    if(motor_monotonic_timestamp_us() - timestamp_us >= IMU_SAMPLE_FRESH_MS * 1000u) {
+        imu_acquisition_failure(IMU_FAULT_NO_SAMPLE, 0, 0u, false);
+        return;
+    }
+    bool first_sample = !imu_runtime.sample_since_arm;
+    imu_runtime_note_sample(&imu_runtime, timestamp_us / 1000u,
+                            imu_lifecycle_state == IMU_STATE_RECOVERING);
+    imu_lifecycle_state = IMU_STATE_ACQUIRING;
+    report_sample(timestamp_us, raw, read_cycles);
+    if(first_sample) report_status();
+}
+
 void imu_task_entry(void *argument)
 {
     (void)argument;
-    extern osMutexId_t i2c_bus_mutexHandle;
     uint32_t last_irq_count = 0u;
     if(osSemaphoreAcquire(controller_readyHandle, osWaitForever) != osOK ||
        !imu_startup_policy_may_initialize(&imu_startup_policy)) {
@@ -426,52 +599,34 @@ void imu_task_entry(void *argument)
 
     for(;;) {
         ImuCommand command;
+        uint64_t now = motor_monotonic_timestamp_us() / 1000u;
         if(imu_command_queueHandle == NULL) { osDelay(100u); continue; }
-        if(imu_lifecycle_state != IMU_STATE_ACQUIRING) {
-            if(osMessageQueueGet(imu_command_queueHandle, &command, NULL, osWaitForever) == osOK)
-                { imu_process_command(&command); if(imu_lifecycle_state == IMU_STATE_ACQUIRING) last_irq_count = imu_irq_count; }
-            continue;
-        }
-        if(osMessageQueueGet(imu_command_queueHandle, &command, NULL, 0u) == osOK) {
-            imu_process_command(&command);
-            if(imu_lifecycle_state == IMU_STATE_ACQUIRING) last_irq_count = imu_irq_count;
-            continue;
-        }
-        if(osSemaphoreAcquire(mpu6050_data_readyHandle, 10u) != osOK) continue;
-        uint32_t primask = __get_PRIMASK();
-        __disable_irq();
-        uint64_t timestamp_us = imu_irq_timestamp_us;
-        uint32_t irq_count = imu_irq_count;
-        __set_PRIMASK(primask);
-        uint32_t observed = irq_count - last_irq_count;
-        if(observed > 1u) imu_missed_deadlines += observed - 1u;
-        last_irq_count = irq_count;
-
-        if(osMutexAcquire(i2c_bus_mutexHandle, IMU_MUTEX_TIMEOUT_MS) != osOK) {
-            ++imu_acquisition_errors;
-            continue;
-        }
-        uint32_t cycle_start = DWT->CYCCNT;
-        int16_t raw[7];
-        int read_status;
-        if(imu_sensor_type == 2u) read_status = qmi8658_read_raw(&qmi8658, NULL, qmi_read, raw);
-        else read_status = mpu6050_get_all_raw(mpu6050, raw);
-        uint32_t read_cycles = DWT->CYCCNT - cycle_start;
-        if(read_cycles > imu_acquisition_cycles_max)
-            imu_acquisition_cycles_max = read_cycles;
-        if(read_status == 0 && imu_sensor_type == 1u) {
-            for(uint8_t i = 0u; i < 3u; ++i) {
-                mpu6050->accel[i] = (float)raw[i] / 16384.0f;
-                mpu6050->gyro[i] = (float)raw[i + 4u] / 131.0f;
+        if(imu_runtime_accept_irq(imu_lifecycle_state)) {
+            if(osMessageQueueGet(imu_command_queueHandle, &command, NULL, 0u) == osOK) {
+                imu_process_command(&command, &last_irq_count);
+            } else if(imu_runtime_sample_overdue(&imu_runtime, now)) {
+                if(imu_runtime.last_failure_stage == IMU_FAULT_NONE ||
+                   imu_runtime.consecutive_failures == 0u) {
+                    (void)imu_runtime_note_failure(&imu_runtime, IMU_FAULT_NO_SAMPLE,
+                                                   0, 0u, false);
+                }
+                imu_enter_backoff();
+            } else if(osSemaphoreAcquire(mpu6050_data_readyHandle, 10u) == osOK) {
+                imu_read_sample(&last_irq_count);
             }
-            mpu6050->temperature = (float)raw[3] / 340.0f + 36.53f;
-        }
-        (void)osMutexRelease(i2c_bus_mutexHandle);
-        if(read_status != 0) {
-            ++imu_acquisition_errors;
             continue;
         }
-        report_sample(timestamp_us, raw, read_cycles);
+
+        uint32_t wait = osWaitForever;
+        if(imu_lifecycle_state == IMU_STATE_DEGRADED)
+            wait = imu_runtime_retry_due(&imu_runtime, imu_lifecycle_state, now) ?
+                   0u : (uint32_t)(imu_runtime.retry_ms - now);
+        if(osMessageQueueGet(imu_command_queueHandle, &command, NULL, wait) == osOK) {
+            imu_process_command(&command, &last_irq_count);
+        } else if(imu_runtime_retry_due(&imu_runtime, imu_lifecycle_state,
+                                        motor_monotonic_timestamp_us() / 1000u)) {
+            imu_recover(&last_irq_count);
+        }
     }
 }
 #endif
@@ -529,15 +684,26 @@ static void write_u16_le(uint8_t *dst, uint16_t value)
     dst[1] = (uint8_t)(value >> 8);
 }
 
+static bool imu_recovery_config_expired(void)
+{
+    return imu_recovery_config_deadline_ms != 0u &&
+           motor_monotonic_timestamp_us() / 1000u >= imu_recovery_config_deadline_ms;
+}
+
 static HAL_StatusTypeDef imu_i2c_read(uint8_t address, uint8_t reg,
     uint8_t *data, uint16_t length, uint8_t retry_after_recovery,
     uint32_t *hal_error)
 {
+    if(imu_recovery_config_expired()) {
+        if(hal_error != NULL) *hal_error = 0u;
+        return HAL_TIMEOUT;
+    }
     HAL_StatusTypeDef status = HAL_I2C_Mem_Read(&hi2c2,
         (uint16_t)(address << 1), reg, I2C_MEMADD_SIZE_8BIT,
         data, length, IMU_I2C_TIMEOUT_MS);
     uint32_t observed_error = HAL_I2C_GetError(&hi2c2);
-    if(i2c2_recovery_is_timeout(status, observed_error,
+    if(imu_startup_transport_recovery &&
+       i2c2_recovery_is_timeout(status, observed_error,
                                 HAL_TIMEOUT, HAL_I2C_ERROR_TIMEOUT) &&
        i2c2_recovery_claim_timeout_budget()) {
         uint8_t recovered = i2c2_bus_recover(I2C2_RECOVERY_REASON_TIMEOUT);
@@ -557,11 +723,16 @@ static HAL_StatusTypeDef imu_i2c_read(uint8_t address, uint8_t reg,
 static HAL_StatusTypeDef imu_i2c_write(uint8_t address, uint8_t reg,
     uint8_t value, uint32_t *hal_error)
 {
+    if(imu_recovery_config_expired()) {
+        if(hal_error != NULL) *hal_error = 0u;
+        return HAL_TIMEOUT;
+    }
     HAL_StatusTypeDef status = HAL_I2C_Mem_Write(&hi2c2,
         (uint16_t)(address << 1), reg, I2C_MEMADD_SIZE_8BIT,
         &value, 1u, IMU_I2C_TIMEOUT_MS);
     uint32_t observed_error = HAL_I2C_GetError(&hi2c2);
-    if(i2c2_recovery_is_timeout(status, observed_error,
+    if(imu_startup_transport_recovery &&
+       i2c2_recovery_is_timeout(status, observed_error,
                                 HAL_TIMEOUT, HAL_I2C_ERROR_TIMEOUT) &&
        i2c2_recovery_claim_timeout_budget())
         (void)i2c2_bus_recover(I2C2_RECOVERY_REASON_TIMEOUT);

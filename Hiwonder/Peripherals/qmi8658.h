@@ -21,6 +21,14 @@ enum {
     QMI8658_REG_RESET = 0x60,
 };
 
+/* Runtime read errors. Only NO_DATA confirms both status bits are clear.
+ * Ambiguous failures require a reset/reconfiguration before another read. */
+enum {
+    QMI_READ_INVALID = -1, QMI_READ_STATUS = -2, QMI_READ_NO_DATA = -3,
+    QMI_READ_LOCK_STATUS = -4, QMI_READ_LOCK_TIMEOUT = -5, QMI_READ_BURST = -6,
+    QMI_READ_UNEXPECTED_LOCK = -7,
+};
+
 typedef int (*Qmi8658Read)(void *context, uint8_t reg, uint8_t *data, uint16_t length);
 typedef int (*Qmi8658Write)(void *context, uint8_t reg, uint8_t value);
 typedef void (*Qmi8658Delay)(void *context, uint32_t ms);

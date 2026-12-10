@@ -119,6 +119,10 @@ const osThreadAttr_t defaultTask_attributes = {
   .stack_size = 256 * 4,
   .priority = (osPriority_t) osPriorityBelowNormal,
 };
+/* Blocking IMU peripheral calls must yield CPU priority to the timer service,
+ * including the battery voltage and undervoltage callback. */
+_Static_assert(configTIMER_TASK_PRIORITY > osPriorityIdle,
+               "The timer service must preempt the IMU task");
 /* Definitions for imu_task */
 osThreadId_t imu_taskHandle;
 extern ImuStartupPolicy imu_startup_policy;
@@ -128,7 +132,7 @@ const osThreadAttr_t imu_task_attributes = {
   .cb_size = sizeof(imu_task_control),
   .stack_mem = imu_task_stack,
   .stack_size = sizeof(imu_task_stack),
-  .priority = (osPriority_t) osPriorityBelowNormal,
+  .priority = (osPriority_t) osPriorityIdle,
 };
 /* Definitions for packet_tx_task */
 osThreadId_t packet_tx_taskHandle;

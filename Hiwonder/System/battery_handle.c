@@ -12,6 +12,7 @@
 
 float battery_volt = 0.0f; /* Filtered pack voltage, in millivolts */
 static uint16_t adc_value[2];
+static volatile BatteryTimerDiagnostics timer_diagnostics;
 static uint32_t last_shutdown_status_ms;
 static BatteryShutdownStateTypeDef battery_shutdown_state;
 static BatteryShutdownConfig battery_shutdown_config = {
@@ -44,8 +45,17 @@ extern osMessageQueueId_t bluetooth_tx_queueHandle; /* Bluetooth transmit queue 
 #endif
 
 
+BatteryTimerDiagnostics battery_timer_diagnostics(void)
+{
+    uint32_t primask = shutdown_state_lock();
+    BatteryTimerDiagnostics snapshot = timer_diagnostics;
+    shutdown_state_unlock(primask);
+    return snapshot;
+}
+
 void battery_check_timer_callback(void *argument)
 {
+    ++timer_diagnostics.callbacks;
     uint8_t measurement_valid = 0u;
     if(adc_value[0] != 0 && adc_value[0] != 4095) { /* Internal reference voltage cannot be 0 or the calculation is invalid */
         //float vdda = 3300.0f * ((float)(*((__IO uint16_t*)(0x1FFF7A2A)))) / ((float)adc_value[0]);
@@ -54,6 +64,7 @@ void battery_check_timer_callback(void *argument)
 		if(volt <= 20000) { /* ADC reading above this is invalid */
 			battery_volt = battery_volt == 0 ? volt : battery_volt * 0.95f + volt * 0.05f;
 			measurement_valid = 1u;
+            ++timer_diagnostics.valid_measurements;
 		}
     }
     HAL_ADC_Start_DMA(&hadc1, (uint32_t*)adc_value, 2);
@@ -105,7 +116,9 @@ void battery_check_timer_callback(void *argument)
 		PacketReportBatteryVoltageTypeDef report;
 		report.sub_cmd = 0x04;
 		report.voltage = (int)(battery_volt + 0.5f);
-        packet_transmit(&packet_controller, PACKET_FUNC_SYS, &report, sizeof(PacketReportBatteryVoltageTypeDef));
+        ++timer_diagnostics.report_attempts;
+        if(packet_transmit(&packet_controller, PACKET_FUNC_SYS, &report, sizeof(report)) != 0)
+            ++timer_diagnostics.report_tx_failures;
 
 #if ENABLE_OLED
 		extern int oled_battery;

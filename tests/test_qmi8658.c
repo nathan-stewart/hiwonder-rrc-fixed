@@ -6,6 +6,7 @@
 static uint8_t regs[256];
 static unsigned writes;
 static int fail_read_reg = -1;
+static unsigned fail_after_reads;
 static uint8_t write_regs[16], write_values[16];
 static int complete_commands = 1;
 static unsigned poll_delay_ms;
@@ -15,7 +16,10 @@ static int legacy_status1_completion = 1;
 static int read_reg(void *context, uint8_t reg, uint8_t *data, uint16_t length)
 {
     (void)context;
-    if(reg == fail_read_reg) return -1;
+    if(reg == fail_read_reg) {
+        if(fail_after_reads == 0u) return -1;
+        --fail_after_reads;
+    }
     memcpy(data, &regs[reg], length);
     if(reg == QMI8658_REG_STATUS1 && regs[QMI8658_REG_REVISION_ID] == 0x79u)
         regs[QMI8658_REG_STATUS1] &= (uint8_t)~0x01u; /* legacy read-to-clear */
@@ -92,8 +96,20 @@ int main(void)
         regs[QMI8658_REG_TEMP_L + 2u*i + 1u] = (uint8_t)(bits >> 8);
     }
     int16_t raw[7] = {0};
+    fail_read_reg = QMI8658_REG_STATUSINT;
+    assert(qmi8658_read_raw(&imu, NULL, read_reg, raw) == QMI_READ_STATUS);
+    fail_after_reads = 1u;
+    regs[QMI8658_REG_STATUSINT] = 0x01u;
+    assert(qmi8658_read_raw(&imu, NULL, read_reg, raw) == QMI_READ_LOCK_STATUS);
+    fail_read_reg = QMI8658_REG_TEMP_L;
+    regs[QMI8658_REG_STATUSINT] = 0x03u;
+    assert(qmi8658_read_raw(&imu, NULL, read_reg, raw) == QMI_READ_BURST);
+    assert((regs[QMI8658_REG_STATUSINT] & 0x02u) != 0u);
+    fail_read_reg = -1;
+    regs[QMI8658_REG_STATUSINT] = 0x02u;
+    assert(qmi8658_read_raw(&imu, NULL, read_reg, raw) == QMI_READ_UNEXPECTED_LOCK);
     regs[QMI8658_REG_STATUSINT] = 0u;
-    assert(qmi8658_read_raw(&imu, NULL, read_reg, raw) == -3);
+    assert(qmi8658_read_raw(&imu, NULL, read_reg, raw) == QMI_READ_NO_DATA);
     regs[QMI8658_REG_STATUSINT] = 0x01u;
     assert(qmi8658_read_raw(&imu, NULL, read_reg, raw) == -5);
     regs[QMI8658_REG_STATUSINT] = 0x03u;

@@ -6,6 +6,7 @@ typedef struct { uint16_t request_id; uint8_t operation; } ImuCommand;
 enum { IMU_COMMAND_ENABLE = 1, IMU_COMMAND_DISABLE = 2, IMU_COMMAND_GET_STATUS = 3 };
 enum { IMU_STATE_DORMANT = 0, IMU_STATE_INITIALIZING = 1,
        IMU_STATE_ACQUIRING = 2, IMU_STATE_DISABLED = 3, IMU_STATE_FAILED = 4,
+       IMU_STATE_DEGRADED = 5, IMU_STATE_RECOVERING = 6,
        IMU_STATE_UNKNOWN = 0xFF };
 static inline int imu_identify_mpu6050(const uint8_t value[4],
                                       const uint32_t error[4])

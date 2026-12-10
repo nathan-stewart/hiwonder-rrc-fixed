@@ -214,19 +214,26 @@ int qmi8658_init(Qmi8658 *device, uint8_t address, void *context,
 int qmi8658_read_raw(Qmi8658 *device, void *context, Qmi8658Read read,
                      int16_t canonical[7])
 {
-    if(device == NULL || !device->initialized || read == NULL || canonical == NULL) return -1;
-    /* Reading STATUSINT in SyncSample mode starts the data-lock handshake. */
+    if(device == NULL || !device->initialized || read == NULL || canonical == NULL)
+        return QMI_READ_INVALID;
+    /* STATUSINT starts the SyncSample handshake. A failed transfer may
+     * have reached the device. Treat an unknown or retained lock as unsafe
+     * to retry until the caller runs the reset and initialization sequence. */
     uint8_t status = 0u;
-    if(read_byte(context, read, QMI8658_REG_STATUSINT, &status) != 0) return -2;
-    if((status & QMI_STATUSINT_AVAILABLE) == 0u) return -3;
+    if(read_byte(context, read, QMI8658_REG_STATUSINT, &status) != 0)
+        return QMI_READ_STATUS;
+    if((status & QMI_STATUSINT_AVAILABLE) == 0u)
+        return (status & QMI_STATUSINT_LOCKED) != 0u ?
+            QMI_READ_UNEXPECTED_LOCK : QMI_READ_NO_DATA;
     for(uint8_t attempt = 0u; (status & QMI_STATUSINT_LOCKED) == 0u && attempt < 4u; ++attempt) {
-        if(read_byte(context, read, QMI8658_REG_STATUSINT, &status) != 0) return -4;
+        if(read_byte(context, read, QMI8658_REG_STATUSINT, &status) != 0)
+            return QMI_READ_LOCK_STATUS;
     }
-    if((status & QMI_STATUSINT_LOCKED) == 0u) return -5;
-    /* CTRL1.ADDR_AI and CTRL1.BE=0 select incrementing little-endian output.
-     * This bounded 14-byte burst releases the lock after GZ_H. */
+    if((status & QMI_STATUSINT_LOCKED) == 0u) return QMI_READ_LOCK_TIMEOUT;
+    /* Only a complete burst through GZ_H releases a confirmed lock. */
     uint8_t bytes[14];
-    if(read(context, QMI8658_REG_TEMP_L, bytes, sizeof(bytes)) != 0) return -6;
+    if(read(context, QMI8658_REG_TEMP_L, bytes, sizeof(bytes)) != 0)
+        return QMI_READ_BURST;
     int16_t burst[7];
     for(uint8_t i = 0u; i < 7u; ++i) {
         uint16_t bits = (uint16_t)bytes[2u*i] | ((uint16_t)bytes[2u*i + 1u] << 8);

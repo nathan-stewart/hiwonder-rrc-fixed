@@ -60,6 +60,13 @@ void motor_latch_shutdown(uint8_t reason);
 uint8_t motor_battery_shutdown_is_latched(void);
 uint8_t motor_shutdown_get_reason(void);
 uint8_t battery_motor_commands_allowed(void);
+typedef struct {
+    uint32_t callbacks;
+    uint32_t valid_measurements;
+    uint32_t report_attempts;
+    uint32_t report_tx_failures;
+} BatteryTimerDiagnostics;
+BatteryTimerDiagnostics battery_timer_diagnostics(void);
 void battery_shutdown_initialize(void);
 BatteryShutdownConfig battery_shutdown_config_get(void);
 uint8_t battery_shutdown_config_set(const BatteryShutdownConfig *config);
