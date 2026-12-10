@@ -279,6 +279,8 @@ C_SOURCES := \
   Hiwonder/System/packet_servo_handle.c \
   Hiwonder/System/imu_startup_policy.c \
   Hiwonder/System/imu_mutex_retry.c \
+  Hiwonder/Portings/i2c2_bus_recovery.c \
+  Hiwonder/Portings/i2c2_bus_recovery_stm32.c \
   Hiwonder/System/packet_handle.c \
   Hiwonder/System/oled_handle.c
 

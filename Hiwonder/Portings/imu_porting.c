@@ -10,6 +10,8 @@
 #include "startup_diagnostics.h"
 #include "imu_sample_protocol.h"
 #include "imu_mutex_retry.h"
+#include "i2c2_bus_recovery.h"
+#include "i2c2_bus_recovery_stm32.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include <string.h>
@@ -39,6 +41,8 @@ ImuStartupPolicy imu_startup_policy;
 #define IMU_INIT_MUTEX_RETRY_DELAY_MS 25u
 #define IMU_INIT_CODE_MUTEX_CONTENTION 0x12u
 #define IMU_INIT_CODE_MUTEX_UNAVAILABLE 0x13u
+#define IMU_INIT_CODE_BUS_RECOVERY_FAILED 0x14u
+#define IMU_INIT_CODE_BUS_TIMEOUT 0x15u
 
 extern osSemaphoreId_t mpu6050_data_readyHandle;
 extern osSemaphoreId_t controller_readyHandle;
@@ -76,6 +80,11 @@ static int qmi_write(void *context, uint8_t reg, uint8_t value);
 static void qmi_delay(void *context, uint32_t ms);
 static int imu_mutex_try_acquire(void *context, uint32_t timeout_ms);
 static void imu_mutex_retry_delay(void *context, uint32_t delay_ms);
+static HAL_StatusTypeDef imu_i2c_read(uint8_t address, uint8_t reg,
+    uint8_t *data, uint16_t length, uint8_t retry_after_recovery,
+    uint32_t *hal_error);
+static HAL_StatusTypeDef imu_i2c_write(uint8_t address, uint8_t reg,
+    uint8_t value, uint32_t *hal_error);
 
 void imus_init(void)
 {
@@ -105,6 +114,7 @@ void imu_data_ready_from_isr(void)
 #if ENABLE_IMU
 static void report_status(void)
 {
+    const I2c2RecoveryDiagnostics *recovery = i2c2_recovery_diagnostics();
     uint8_t configuration_available = (uint8_t)(
         (imu_sensor_type == 1u && mpu6050 != NULL && mpu6050->initialized) ||
         (imu_sensor_type == 2u && qmi8658.configuration_readback_available));
@@ -123,7 +133,7 @@ static void report_status(void)
             }
         }
     }
-    uint8_t payload[116] = { IMU_REPORT_STATUS, 8u, imu_last_init_code,
+    uint8_t payload[176] = { IMU_REPORT_STATUS, 9u, imu_last_init_code,
         address, who,
         configuration_available && imu_sensor_type == 1u ? mpu6050->accel_config : 0u,
         configuration_available && imu_sensor_type == 1u ? mpu6050->gyro_config : 0u,
@@ -178,6 +188,35 @@ static void report_status(void)
     payload[110] = imu_sensor_type == 2u ? qmi8658.ack_kind : 0u;
     payload[111] = imu_sensor_type == 2u ? qmi8658.cal1_l_readback : 0u;
     write_u32_le(&payload[112], imu_init_mutex_contentions);
+    payload[116] = recovery->initial.lines;
+    payload[117] = recovery->final.lines;
+    payload[118] = recovery->reason;
+    payload[119] = recovery->result;
+    payload[120] = recovery->pulses;
+    payload[121] = recovery->initial.hal_state;
+    payload[122] = recovery->initial.hal_mode;
+    payload[123] = recovery->final.hal_state;
+    payload[124] = recovery->final.hal_mode;
+    payload[125] = recovery->initial.addr_flag_cleared;
+    payload[126] = recovery->final.addr_flag_cleared;
+    write_u16_le(&payload[128], recovery->initial.cr1);
+    write_u16_le(&payload[130], recovery->initial.cr2);
+    write_u16_le(&payload[132], recovery->initial.sr1);
+    write_u16_le(&payload[134], recovery->initial.sr2);
+    write_u16_le(&payload[136], recovery->initial.ccr);
+    write_u16_le(&payload[138], recovery->initial.trise);
+    write_u16_le(&payload[140], recovery->final.cr1);
+    write_u16_le(&payload[142], recovery->final.cr2);
+    write_u16_le(&payload[144], recovery->final.sr1);
+    write_u16_le(&payload[146], recovery->final.sr2);
+    write_u16_le(&payload[148], recovery->final.ccr);
+    write_u16_le(&payload[150], recovery->final.trise);
+    write_u32_le(&payload[152], recovery->initial.hal_error);
+    write_u32_le(&payload[156], recovery->final.hal_error);
+    write_u32_le(&payload[160], recovery->attempts);
+    write_u32_le(&payload[164], recovery->successes);
+    write_u32_le(&payload[168], recovery->failures);
+    write_u32_le(&payload[172], recovery->elapsed_ms);
     if(packet_transmit(&packet_controller, PACKET_FUNC_IMU, payload, sizeof(payload)) != 0)
         ++imu_transport_errors;
 }
@@ -242,22 +281,46 @@ static uint8_t imu_initialize(void)
     } else if(mutex_result != IMU_MUTEX_RETRY_ACQUIRED) {
         init_code = IMU_INIT_CODE_MUTEX_UNAVAILABLE;
     } else {
-        for(uint8_t i = 0u; i < 4u; ++i) {
-            uint8_t value = 0xFFu;
-            imu_last_i2c_address = imu_probe_addresses[i];
-            imu_last_i2c_register = imu_probe_registers[i];
-            imu_last_i2c_operation = 1u;
-            HAL_StatusTypeDef probe_status = HAL_I2C_Mem_Read(&hi2c2,
-                (uint16_t)(imu_probe_addresses[i] << 1), imu_probe_registers[i],
-                I2C_MEMADD_SIZE_8BIT, &value, 1u, IMU_I2C_TIMEOUT_MS);
-            imu_probe_errors[i] = HAL_I2C_GetError(&hi2c2);
-            imu_probe_values[i] = probe_status == HAL_OK ? value : 0xFFu;
-            imu_last_hal_error = imu_probe_errors[i];
-        }
+        i2c2_recovery_reset_timeout_budget();
+        uint8_t bus_result = i2c2_bus_recover(I2C2_RECOVERY_REASON_STARTUP);
+        if(bus_result != I2C2_RECOVERY_RESULT_HEALTHY &&
+           bus_result != I2C2_RECOVERY_RESULT_PERIPHERAL_RESET &&
+           bus_result != I2C2_RECOVERY_RESULT_BUS_CLEAR) {
+            init_code = IMU_INIT_CODE_BUS_RECOVERY_FAILED;
+            imu_last_driver_error = bus_result;
+            imu_last_hal_error = i2c2_recovery_diagnostics()->initial.hal_error;
+        } else {
+            uint8_t probe_timed_out = 0u;
+            memset(imu_probe_values, 0xFF, sizeof(imu_probe_values));
+            memset(imu_probe_errors, 0, sizeof(imu_probe_errors));
+            for(uint8_t i = 0u; i < 4u; ++i) {
+                uint8_t value = 0xFFu;
+                imu_last_i2c_address = imu_probe_addresses[i];
+                imu_last_i2c_register = imu_probe_registers[i];
+                imu_last_i2c_operation = 1u;
+                uint32_t hal_error = 0u;
+                HAL_StatusTypeDef probe_status = imu_i2c_read(
+                    imu_probe_addresses[i], imu_probe_registers[i], &value, 1u,
+                    1u, &hal_error);
+                imu_probe_errors[i] = hal_error;
+                imu_probe_values[i] = probe_status == HAL_OK ? value : 0xFFu;
+                imu_last_hal_error = hal_error;
+                if(i2c2_recovery_is_timeout(probe_status, hal_error,
+                                            HAL_TIMEOUT, HAL_I2C_ERROR_TIMEOUT))
+                    probe_timed_out = 1u;
+                if(probe_timed_out && i2c2_recovery_diagnostics()->reason ==
+                   I2C2_RECOVERY_REASON_TIMEOUT &&
+                   i2c2_recovery_diagnostics()->result != I2C2_RECOVERY_RESULT_HEALTHY &&
+                   i2c2_recovery_diagnostics()->result != I2C2_RECOVERY_RESULT_PERIPHERAL_RESET &&
+                   i2c2_recovery_diagnostics()->result != I2C2_RECOVERY_RESULT_BUS_CLEAR)
+                    break;
+            }
         int mpu_index = imu_identify_mpu6050(imu_probe_values, imu_probe_errors);
         int qmi_index = imu_identify_qmi8658(imu_probe_values, imu_probe_errors);
         int status = -1;
-        if(mpu_index >= 0) {
+        if(init_code != 0u) {
+            /* A physical bus recovery failure is not an unsupported identity. */
+        } else if(mpu_index >= 0) {
             imu_sensor_type = 1u;
             if(mpu6050 == NULL) imus_init();
             if(mpu6050 == NULL) { init_code = 1u; status = -1; }
@@ -269,7 +332,7 @@ static uint8_t imu_initialize(void)
         } else if(qmi_index >= 0) {
             imu_sensor_type = 2u;
             qmi8658.address = imu_probe_addresses[qmi_index];
-            status = qmi8658_init(&qmi8658, qmi8658.address, NULL,
+            status = qmi8658_init(&qmi8658, qmi8658.address, (void *)0,
                                   qmi_read, qmi_write, qmi_delay);
             if(status != 0) {
                 imu_last_driver_error = (uint32_t)(-status);
@@ -278,13 +341,14 @@ static uint8_t imu_initialize(void)
         } else {
             imu_sensor_type = 0u;
             imu_last_driver_error = 1u; /* No MPU6050-compatible identity found. */
-            init_code = 0x11u;
+            init_code = probe_timed_out ? IMU_INIT_CODE_BUS_TIMEOUT : 0x11u;
         }
-        (void)osMutexRelease(i2c_bus_mutexHandle);
         if(mpu_index >= 0 && status != 0 && init_code == 0u) {
             imu_last_driver_error = (uint32_t)(-status);
             init_code = (uint8_t)(0x10u + (uint8_t)(-status));
         }
+        }
+        (void)osMutexRelease(i2c_bus_mutexHandle);
     }
     imu_startup_policy_record_initialization(&imu_startup_policy, init_code == 0u);
     imu_last_init_code = init_code;
@@ -417,9 +481,10 @@ static int i2c_write_byte_to_mem(MPU6050ObjectTypeDef *self, uint8_t reg_addr, u
     imu_last_i2c_address = self->dev_addr;
     imu_last_i2c_register = reg_addr;
     imu_last_i2c_operation = 2u;
-    HAL_StatusTypeDef status = HAL_I2C_Mem_Write(&hi2c2, self->dev_addr << 1, reg_addr,
-        I2C_MEMADD_SIZE_8BIT, &data, 1u, IMU_I2C_TIMEOUT_MS);
-    imu_last_hal_error = HAL_I2C_GetError(&hi2c2);
+    uint32_t hal_error = 0u;
+    HAL_StatusTypeDef status = imu_i2c_write(self->dev_addr, reg_addr, data,
+                                              &hal_error);
+    imu_last_hal_error = hal_error;
     return status == HAL_OK ? 0 : -1;
 }
 
@@ -429,9 +494,10 @@ static int i2c_read_from_mem(MPU6050ObjectTypeDef *self, uint8_t reg_addr, uint3
     imu_last_i2c_address = self->dev_addr;
     imu_last_i2c_register = reg_addr;
     imu_last_i2c_operation = 1u;
-    HAL_StatusTypeDef status = HAL_I2C_Mem_Read(&hi2c2, self->dev_addr << 1, reg_addr,
-        I2C_MEMADD_SIZE_8BIT, buf, (uint16_t)length, IMU_I2C_TIMEOUT_MS);
-    imu_last_hal_error = HAL_I2C_GetError(&hi2c2);
+    uint32_t hal_error = 0u;
+    HAL_StatusTypeDef status = imu_i2c_read(self->dev_addr, reg_addr, buf,
+        (uint16_t)length, 0u, &hal_error);
+    imu_last_hal_error = hal_error;
     return status == HAL_OK ? 0 : -1;
 }
 
@@ -463,6 +529,46 @@ static void write_u16_le(uint8_t *dst, uint16_t value)
     dst[1] = (uint8_t)(value >> 8);
 }
 
+static HAL_StatusTypeDef imu_i2c_read(uint8_t address, uint8_t reg,
+    uint8_t *data, uint16_t length, uint8_t retry_after_recovery,
+    uint32_t *hal_error)
+{
+    HAL_StatusTypeDef status = HAL_I2C_Mem_Read(&hi2c2,
+        (uint16_t)(address << 1), reg, I2C_MEMADD_SIZE_8BIT,
+        data, length, IMU_I2C_TIMEOUT_MS);
+    uint32_t observed_error = HAL_I2C_GetError(&hi2c2);
+    if(i2c2_recovery_is_timeout(status, observed_error,
+                                HAL_TIMEOUT, HAL_I2C_ERROR_TIMEOUT) &&
+       i2c2_recovery_claim_timeout_budget()) {
+        uint8_t recovered = i2c2_bus_recover(I2C2_RECOVERY_REASON_TIMEOUT);
+        if(retry_after_recovery &&
+           (recovered == I2C2_RECOVERY_RESULT_HEALTHY ||
+            recovered == I2C2_RECOVERY_RESULT_PERIPHERAL_RESET ||
+            recovered == I2C2_RECOVERY_RESULT_BUS_CLEAR)) {
+            status = HAL_I2C_Mem_Read(&hi2c2, (uint16_t)(address << 1), reg,
+                I2C_MEMADD_SIZE_8BIT, data, length, IMU_I2C_TIMEOUT_MS);
+            observed_error = HAL_I2C_GetError(&hi2c2);
+        }
+    }
+    if(hal_error != 0) *hal_error = observed_error;
+    return status;
+}
+
+static HAL_StatusTypeDef imu_i2c_write(uint8_t address, uint8_t reg,
+    uint8_t value, uint32_t *hal_error)
+{
+    HAL_StatusTypeDef status = HAL_I2C_Mem_Write(&hi2c2,
+        (uint16_t)(address << 1), reg, I2C_MEMADD_SIZE_8BIT,
+        &value, 1u, IMU_I2C_TIMEOUT_MS);
+    uint32_t observed_error = HAL_I2C_GetError(&hi2c2);
+    if(i2c2_recovery_is_timeout(status, observed_error,
+                                HAL_TIMEOUT, HAL_I2C_ERROR_TIMEOUT) &&
+       i2c2_recovery_claim_timeout_budget())
+        (void)i2c2_bus_recover(I2C2_RECOVERY_REASON_TIMEOUT);
+    if(hal_error != 0) *hal_error = observed_error;
+    return status;
+}
+
 static int qmi_read(void *context, uint8_t reg, uint8_t *data, uint16_t length)
 {
     (void)context;
@@ -470,10 +576,8 @@ static int qmi_read(void *context, uint8_t reg, uint8_t *data, uint16_t length)
     imu_last_i2c_address = qmi8658.address;
     imu_last_i2c_register = reg;
     imu_last_i2c_operation = 1u;
-    HAL_StatusTypeDef status = HAL_I2C_Mem_Read(&hi2c2,
-        (uint16_t)(qmi8658.address << 1), reg, I2C_MEMADD_SIZE_8BIT,
-        data, length, IMU_I2C_TIMEOUT_MS);
-    imu_last_hal_error = HAL_I2C_GetError(&hi2c2);
+    HAL_StatusTypeDef status = imu_i2c_read(qmi8658.address, reg, data,
+        length, 0u, &imu_last_hal_error);
     return status == HAL_OK ? 0 : -1;
 }
 
@@ -483,10 +587,8 @@ static int qmi_write(void *context, uint8_t reg, uint8_t value)
     imu_last_i2c_address = qmi8658.address;
     imu_last_i2c_register = reg;
     imu_last_i2c_operation = 2u;
-    HAL_StatusTypeDef status = HAL_I2C_Mem_Write(&hi2c2,
-        (uint16_t)(qmi8658.address << 1), reg, I2C_MEMADD_SIZE_8BIT,
-        &value, 1u, IMU_I2C_TIMEOUT_MS);
-    imu_last_hal_error = HAL_I2C_GetError(&hi2c2);
+    HAL_StatusTypeDef status = imu_i2c_write(qmi8658.address, reg, value,
+                                              &imu_last_hal_error);
     return status == HAL_OK ? 0 : -1;
 }
 
