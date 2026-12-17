@@ -18,6 +18,7 @@ enum {
     QMI8658_REG_STATUS0 = 0x2E,
     QMI8658_REG_STATUS1 = 0x2F,
     QMI8658_REG_TEMP_L = 0x33,
+    QMI8658_REG_RESET_RESULT = 0x4D,
     QMI8658_REG_RESET = 0x60,
 };
 
@@ -31,6 +32,7 @@ enum {
 
 typedef int (*Qmi8658Read)(void *context, uint8_t reg, uint8_t *data, uint16_t length);
 typedef int (*Qmi8658Write)(void *context, uint8_t reg, uint8_t value);
+typedef void (*Qmi8658BeforeEnable)(void *context);
 typedef void (*Qmi8658Delay)(void *context, uint32_t ms);
 
 typedef struct {
@@ -48,14 +50,18 @@ typedef struct {
     uint8_t failure_expected;
     uint8_t failure_mask;
     uint8_t failure_observed;
+    uint8_t failure_register;
+    uint8_t failure_operation; /* 1 read, 2 write */
+    uint8_t failure_observed_valid;
     uint32_t failure_elapsed_ms;
 } Qmi8658;
 
 int qmi8658_init(Qmi8658 *device, uint8_t address, void *context,
-                 Qmi8658Read read, Qmi8658Write write, Qmi8658Delay delay);
+                 Qmi8658Read read, Qmi8658Write write, Qmi8658Delay delay,
+                 Qmi8658BeforeEnable before_enable);
 int qmi8658_read_raw(Qmi8658 *device, void *context, Qmi8658Read read,
                      int16_t canonical[7]);
-int qmi8658_set_low_power(Qmi8658 *device, void *context, Qmi8658Read read,
+int qmi8658_standby(Qmi8658 *device, void *context, Qmi8658Read read,
                           Qmi8658Write write, Qmi8658Delay delay);
 float qmi8658_accel_m_s2(int16_t raw);
 float qmi8658_gyro_rad_s(int16_t raw);

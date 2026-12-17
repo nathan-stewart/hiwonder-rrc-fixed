@@ -7,19 +7,40 @@ static uint8_t regs[256];
 static unsigned writes;
 static int fail_read_reg = -1;
 static unsigned fail_after_reads;
-static uint8_t write_regs[16], write_values[16];
+static uint8_t write_regs[32], write_values[32];
+static int fail_write_reg = -1;
+static int reset_completes = 1;
+static uint8_t reset_ctrl7;
+static unsigned elapsed_ms, stop_ms;
+static int stopping;
+static int stop_verified;
 static int complete_commands = 1;
 static unsigned poll_delay_ms;
 static int command_pending;
+static unsigned armed, captured;
+static int fail_enable_readback;
+
+static void arm_irq(void *context)
+{
+    (void)context;
+    assert(regs[QMI8658_REG_CTRL7] == 0u);
+    ++armed;
+}
 static int legacy_status1_completion = 1;
 
 static int read_reg(void *context, uint8_t reg, uint8_t *data, uint16_t length)
 {
     (void)context;
+    if(reg == QMI8658_REG_CTRL7 && regs[reg] == 0x83u) {
+        assert(captured == armed);
+        if(fail_enable_readback) return -1;
+    }
     if(reg == fail_read_reg) {
         if(fail_after_reads == 0u) return -1;
         --fail_after_reads;
     }
+    if(reg == QMI8658_REG_RESET_RESULT) assert(elapsed_ms >= 15u);
+    if(reg == QMI8658_REG_CTRL7 && stopping) stop_verified = 1;
     memcpy(data, &regs[reg], length);
     if(reg == QMI8658_REG_STATUS1 && regs[QMI8658_REG_REVISION_ID] == 0x79u)
         regs[QMI8658_REG_STATUS1] &= (uint8_t)~0x01u; /* legacy read-to-clear */
@@ -29,9 +50,32 @@ static int read_reg(void *context, uint8_t reg, uint8_t *data, uint16_t length)
 static int write_reg(void *context, uint8_t reg, uint8_t value)
 {
     (void)context;
+    assert(writes < sizeof(write_regs));
     write_regs[writes] = reg;
     write_values[writes++] = value;
+    if(reg == fail_write_reg) return -1;
     regs[reg] = value;
+    if(reg == QMI8658_REG_CTRL7 && value == 0x83u) {
+        assert(armed == captured + 1u);
+        ++captured; /* An edge before the configuration readback. */
+    }
+    if(reg == QMI8658_REG_RESET) {
+        assert(value == 0xB0u);
+        elapsed_ms = 0u;
+        regs[QMI8658_REG_RESET_RESULT] = 0u;
+        regs[QMI8658_REG_CTRL7] = reset_ctrl7;
+        regs[QMI8658_REG_STATUSINT] = 0u;
+        command_pending = 0;
+    }
+    if(reg == QMI8658_REG_CTRL7 && value == 0u) {
+        stopping = 1;
+        stop_verified = 0;
+        stop_ms = elapsed_ms;
+    }
+    if(reg == QMI8658_REG_CAL1_L && value == 0u && stopping) {
+        assert(stop_verified && elapsed_ms - stop_ms >= 18u);
+        stopping = 0;
+    }
     if(reg == QMI8658_REG_CTRL9 && value == 0x12u) {
         assert(regs[QMI8658_REG_CTRL7] == 0u);
         regs[QMI8658_REG_STATUSINT] &= (uint8_t)~0x80u;
@@ -47,7 +91,9 @@ static int write_reg(void *context, uint8_t reg, uint8_t value)
 static void delay_ms(void *context, uint32_t ms)
 {
     (void)context;
-    assert(ms == 1u || ms == 10u || ms >= 15u);
+    elapsed_ms += ms;
+    if(reset_completes && elapsed_ms >= 15u)
+        regs[QMI8658_REG_RESET_RESULT] = 0x80u;
     if(ms == 1u) {
         poll_delay_ms += ms;
         if(complete_commands && command_pending) {
@@ -67,22 +113,21 @@ int main(void)
     regs[QMI8658_REG_REVISION_ID] = 0x7C;
     /* Identity is checked before the reset/configuration write sequence. */
     regs[QMI8658_REG_WHO_AM_I] = 0x68;
-    assert(qmi8658_init(&imu, 0x6A, NULL, read_reg, write_reg, delay_ms) == -2);
+    assert(qmi8658_init(&imu, 0x6A, NULL, read_reg, write_reg, delay_ms, arm_irq) == -2);
     assert(writes == 0u);
 
     regs[QMI8658_REG_WHO_AM_I] = 0x05;
     poll_delay_ms = 0u;
-    assert(qmi8658_init(&imu, 0x6A, NULL, read_reg, write_reg, delay_ms) == 0);
+    assert(qmi8658_init(&imu, 0x6A, NULL, read_reg, write_reg, delay_ms, arm_irq) == 0);
     assert(imu.initialized && imu.who_am_i == 0x05 && imu.revision_id == 0x7C);
     assert(imu.ctrl1 == 0x50 && imu.ctrl2 == 0x06 && imu.ctrl3 == 0x46);
     assert(imu.ctrl5 == 0x77 && imu.ctrl7 == 0x83u);
-    assert(writes == 11u);
+    assert(writes == 10u);
     assert(write_regs[0] == QMI8658_REG_RESET && write_values[0] == 0xB0);
     assert(write_regs[5] == QMI8658_REG_CTRL8 && write_values[5] == 0x80u);
-    assert(write_regs[6] == QMI8658_REG_CTRL7 && write_values[6] == 0u);
-    assert(write_regs[8] == QMI8658_REG_CTRL9);
-    assert(write_regs[9] == QMI8658_REG_CTRL9 && write_values[9] == 0u);
-    assert(write_regs[10] == QMI8658_REG_CTRL7 && write_values[10] == 0x83u);
+    assert(write_regs[7] == QMI8658_REG_CTRL9);
+    assert(write_regs[8] == QMI8658_REG_CTRL9 && write_values[8] == 0u);
+    assert(write_regs[9] == QMI8658_REG_CTRL7 && write_values[9] == 0x83u);
     assert(imu.ctrl8 == 0x80u && imu.cal1_l == 1u);
     assert(imu.ctrl9_command == 0x12u && imu.completion_register == QMI8658_REG_STATUSINT);
     assert(imu.ack_kind == 1u);
@@ -121,14 +166,59 @@ int main(void)
     assert(qmi8658_gyro_rad_s(128) > 0.01745f && qmi8658_gyro_rad_s(128) < 0.01746f);
     assert(qmi8658_temperature_c(-128) == -0.5f);
 
-    assert(qmi8658_set_low_power(&imu, NULL, read_reg, write_reg, delay_ms) == 0);
-    assert(!imu.initialized && imu.ctrl7 == 0u && imu.ctrl1 == 0x41u);
+    for(unsigned cycle = 0; cycle < 3u; ++cycle) {
+        writes = 0u;
+        assert(qmi8658_standby(&imu, NULL, read_reg, write_reg, delay_ms) == 0);
+        assert(!imu.initialized && imu.ctrl7 == 0u && imu.ctrl1 == 0x50u);
+        assert(!imu.ahb_clock_gating_disabled);
+        assert(write_regs[0] == QMI8658_REG_CTRL7);
+        assert(qmi8658_read_raw(&imu, NULL, read_reg, raw) == QMI_READ_INVALID);
+        writes = 0u;
+        assert(qmi8658_init(&imu, 0x6A, NULL, read_reg, write_reg, delay_ms, arm_irq) == 0);
+        assert(imu.initialized && imu.ctrl7 == 0x83u);
+    }
+
+    /* Recovery calls the same initializer with the engines still running. */
+    writes = 0u;
+    assert(qmi8658_init(&imu, 0x6A, NULL, read_reg, write_reg, delay_ms, arm_irq) == 0);
+    assert(imu.initialized && writes == 10u);
+
+    writes = 0u;
+    reset_completes = 0;
+    assert(qmi8658_init(&imu, 0x6A, NULL, read_reg, write_reg, delay_ms, arm_irq) == -12);
+    assert(writes == 1u && !imu.initialized && imu.failure_stage == 7u);
+    assert(imu.failure_register == QMI8658_REG_RESET_RESULT);
+    assert(imu.failure_observed_valid && imu.failure_observed == 0u);
+    assert(imu.failure_expected == 0x80u && imu.failure_elapsed_ms == 16u);
+    reset_completes = 1;
+
+    writes = 0u;
+    reset_ctrl7 = 0x83u;
+    assert(qmi8658_init(&imu, 0x6A, NULL, read_reg, write_reg, delay_ms, arm_irq) == -9);
+    assert(writes == 1u && imu.failure_stage == 8u && imu.failure_observed == 0x83u);
+    reset_ctrl7 = 0u;
+
+    writes = 0u;
+    fail_write_reg = QMI8658_REG_CTRL2;
+    assert(qmi8658_init(&imu, 0x6A, NULL, read_reg, write_reg, delay_ms, arm_irq) == -7);
+    assert(writes == 3u && imu.failure_stage == 3u && imu.failure_operation == 2u);
+    assert(imu.failure_register == QMI8658_REG_CTRL2 && imu.failure_expected == 0x06u);
+    assert(!imu.failure_observed_valid);
+    fail_write_reg = -1;
+
+    writes = 0u;
+    fail_enable_readback = 1;
+    const unsigned before = captured;
+    assert(qmi8658_init(&imu, 0x6A, NULL, read_reg, write_reg, delay_ms, arm_irq) == -8);
+    assert(captured == before + 1u && !imu.initialized && imu.failure_stage == 5u);
+    assert(qmi8658_read_raw(&imu, NULL, read_reg, raw) == QMI_READ_INVALID);
+    fail_enable_readback = 0;
 
     /* A failed readback leaves the device marked uninitialized. */
     writes = 0u;
     command_pending = 0;
     fail_read_reg = QMI8658_REG_CTRL3;
-    assert(qmi8658_init(&imu, 0x6A, NULL, read_reg, write_reg, delay_ms) == -8);
+    assert(qmi8658_init(&imu, 0x6A, NULL, read_reg, write_reg, delay_ms, arm_irq) == -8);
     assert(!imu.initialized);
 
     /* Missing CmdDone is a bounded timeout, with readbacks and condition
@@ -139,7 +229,7 @@ int main(void)
     complete_commands = 0;
     poll_delay_ms = 0u;
     regs[QMI8658_REG_STATUSINT] = 0u;
-    assert(qmi8658_init(&imu, 0x6A, NULL, read_reg, write_reg, delay_ms) == -10);
+    assert(qmi8658_init(&imu, 0x6A, NULL, read_reg, write_reg, delay_ms, arm_irq) == -10);
     assert(!imu.initialized && imu.configuration_readback_available);
     assert(imu.failure_stage == 6u);
     assert(imu.failure_expected == 0x80u && imu.failure_mask == 0x80u);
@@ -157,7 +247,7 @@ int main(void)
     memset(regs, 0, sizeof(regs));
     regs[QMI8658_REG_WHO_AM_I] = 0x05u;
     regs[QMI8658_REG_REVISION_ID] = 0x79u;
-    assert(qmi8658_init(&imu, 0x6A, NULL, read_reg, write_reg, delay_ms) == 0);
+    assert(qmi8658_init(&imu, 0x6A, NULL, read_reg, write_reg, delay_ms, arm_irq) == 0);
     assert(imu.initialized && imu.ctrl8 == 0u);
     assert(imu.completion_register == QMI8658_REG_STATUS1 && imu.ack_kind == 2u);
     for(unsigned i = 0; i < writes; ++i) assert(write_regs[i] != QMI8658_REG_CTRL8);
@@ -171,7 +261,7 @@ int main(void)
     memset(regs, 0, sizeof(regs));
     regs[QMI8658_REG_WHO_AM_I] = 0x05u;
     regs[QMI8658_REG_REVISION_ID] = 0x79u;
-    assert(qmi8658_init(&imu, 0x6A, NULL, read_reg, write_reg, delay_ms) == 0);
+    assert(qmi8658_init(&imu, 0x6A, NULL, read_reg, write_reg, delay_ms, arm_irq) == 0);
     assert(imu.initialized && imu.completion_register == QMI8658_REG_STATUSINT);
     assert(imu.ack_kind == 3u);
     return 0;
