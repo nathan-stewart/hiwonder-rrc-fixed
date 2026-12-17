@@ -9,6 +9,10 @@
 #include "lwmem_porting.h"
 #include "packet_handle.h"
 #include "startup_diagnostics.h"
+#include "checksum.h"
+#include "rrc_clock_wire.h"
+#include <string.h>
+#include <stdbool.h>
 
 #define PACKET_RX_FIFO_BUFFER_SIZE 2048 /* FIFO buffer length */
 #define PACKET_RX_DMA_BUFFER_SIZE 256 /* Length of one DMA buffer */
@@ -25,6 +29,28 @@ static HAL_StatusTypeDef packet_arm_receive(void);
 static HAL_StatusTypeDef packet_register_receive_callbacks(void);
 static void packet_recover_receive(void);
 static void packet_tx_start_next(uint32_t timeout);
+extern uint64_t motor_monotonic_timestamp_us(void);
+
+static void packet_clock_request(struct PacketRawFrame *frame)
+{
+    /* This callback runs immediately after the parser validates the request CRC. */
+    uint64_t received_us = motor_monotonic_timestamp_us();
+    if(frame->data_length != RRC_CLOCK_REQUEST_LENGTH ||
+       frame->data_and_checksum[0] != RRC_CLOCK_REQUEST ||
+       frame->data_and_checksum[1] != RRC_CLOCK_VERSION) return;
+
+    uint8_t reply[RRC_CLOCK_REPLY_LENGTH] = { RRC_CLOCK_REPLY, RRC_CLOCK_VERSION };
+    memcpy(reply + 2, frame->data_and_checksum + 2, 4);
+    rrc_clock_write_us(reply + 6, received_us);
+    (void)packet_transmit(&packet_controller, PACKET_FUNC_SYS, reply, sizeof(reply));
+}
+
+static bool packet_is_clock_reply(const struct PacketRawFrame *frame)
+{
+    return frame->function == PACKET_FUNC_SYS && frame->data_length == RRC_CLOCK_REPLY_LENGTH &&
+           frame->data_and_checksum[0] == RRC_CLOCK_REPLY &&
+           frame->data_and_checksum[1] == RRC_CLOCK_VERSION;
+}
 
 static volatile uint8_t packet_rx_restart_pending;
 static volatile uint32_t packet_rx_restart_failures;
@@ -61,6 +87,7 @@ void packet_init(void)
 
     /* Transmit interface */
     packet_controller.send_packet = send_packet;
+    packet_register_callback(&packet_controller, PACKET_FUNC_SYS, packet_clock_request);
 }
 
 /** * @brief Transmit interface * @details Does not transmit directly; instead pushes the frame pointer into the transmit queue and lets the transmit task operate the hardware * * @param self protocol-controller instance * @param frame frame to transmit * @return int */
@@ -68,7 +95,7 @@ static int send_packet(struct PacketController *self, struct PacketRawFrame *fra
 {
     /* IMU reports are periodic and stale samples have no value; never let
      * their telemetry backpressure the acquisition task or motor services. */
-    uint32_t timeout = frame->function == PACKET_FUNC_IMU ? 0u : 10u;
+    uint32_t timeout = (frame->function == PACKET_FUNC_IMU || packet_is_clock_reply(frame)) ? 0u : 10u;
     return osMessageQueuePut(packet_tx_queueHandle, &frame, 0, timeout);
 }
 
@@ -230,6 +257,13 @@ static void packet_tx_start_next(uint32_t timeout)
             HAL_UART_TX_COMPLETE_CB_ID, packet_dma_transmit_finished);
         HAL_StatusTypeDef transmit_status = callback_status;
         if(callback_status == HAL_OK) {
+            struct PacketRawFrame *frame = packet_controller.tx_dma_buffer;
+            if(packet_is_clock_reply(frame)) {
+                /* Exclude the firmware TX queue from the measured link round trip. */
+                rrc_clock_write_us(frame->data_and_checksum + 14, motor_monotonic_timestamp_us());
+                frame->data_and_checksum[RRC_CLOCK_REPLY_LENGTH] =
+                    checksum_crc8(&frame->function, RRC_CLOCK_REPLY_LENGTH + 2u);
+            }
             transmit_status = HAL_UART_Transmit_DMA(&huart1,
                 (uint8_t *)packet_controller.tx_dma_buffer,
                 packet_controller.tx_dma_buffer->data_length + 5u);

@@ -207,7 +207,7 @@ test:
 	python3 tests/test_indicator_gpio_config.py
 	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -Wno-unused-parameter -I tests/stubs \
 	  -I Hiwonder/Misc -I Hiwonder/Portings \
-	  tests/test_packet_rx_recovery.c -o /tmp/rrc_fixed_tests/test_packet_rx_recovery
+	  tests/test_packet_rx_recovery.c Hiwonder/Misc/packet.c Hiwonder/Misc/checksum.c -o /tmp/rrc_fixed_tests/test_packet_rx_recovery
 	/tmp/rrc_fixed_tests/test_packet_rx_recovery
 	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -Wno-unused-parameter -DSERIAL_SERVO_DIAGNOSTICS -I tests/stubs \
 	  -I Hiwonder/Misc -I Hiwonder/Portings -I Hiwonder/System -I Hiwonder/Peripherals \

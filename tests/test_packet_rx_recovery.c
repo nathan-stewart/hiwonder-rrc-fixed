@@ -71,7 +71,34 @@ size_t lwrb_read(lwrb_t *rb, void *dst, size_t size)
     return read;
 }
 
-void packet_recv(struct PacketController *controller) { (void)controller; }
+static uint64_t clock_us;
+
+uint64_t motor_monotonic_timestamp_us(void) { return clock_us; }
+
+static void verify_clock_reply(void)
+{
+    lwrb_init(packet_controller.rx_fifo, packet_controller.rx_fifo_buffer, PACKET_RX_FIFO_BUFFER_SIZE);
+    packet_controller.state = PACKET_CONTROLLER_STATE_STARTBYTE1;
+    uint8_t request[] = {0xaa, 0x55, PACKET_FUNC_SYS, 6, 0x30, 1, 0x78, 0x56, 0x34, 0x12, 0};
+    request[10] = checksum_crc8(request + 2, 8u);
+    (void)lwrb_write(packet_controller.rx_fifo, request, sizeof(request));
+    clock_us = 0x1020304050607080ULL;
+    packet_recv(&packet_controller);
+    assert(tx_queue_size == 1u);
+    clock_us += 4200u; /* Queue residence must appear only in MCU turnaround. */
+    packet_tx_start_next(0u);
+    const struct PacketRawFrame *frame = packet_controller.tx_dma_buffer;
+    assert(frame && frame->data_length == 22u);
+    assert(frame->data_and_checksum[0] == 0x31u);
+    assert(memcmp(frame->data_and_checksum + 2, request + 6, 4) == 0);
+    uint8_t timestamp[8];
+    rrc_clock_write_us(timestamp, clock_us - 4200u);
+    assert(memcmp(frame->data_and_checksum + 6, timestamp, sizeof(timestamp)) == 0);
+    rrc_clock_write_us(timestamp, clock_us);
+    assert(memcmp(frame->data_and_checksum + 14, timestamp, sizeof(timestamp)) == 0);
+    assert(frame->data_and_checksum[22] == checksum_crc8((uint8_t*)&frame->function, 24u));
+    packet_dma_transmit_finished(&huart1);
+}
 
 osStatus_t osSemaphoreAcquire(osSemaphoreId_t semaphore, uint32_t timeout)
 { (void)semaphore; (void)timeout; return osOK; }
@@ -212,6 +239,7 @@ int main(void)
     packet_recover_receive();
     assert(packet_rx_restart_pending == 0u);
 
+    verify_clock_reply();
     free(packet_controller.rx_fifo);
     free(packet_controller.rx_fifo_buffer);
     return 0;
